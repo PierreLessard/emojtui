@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/PierreLessard/moji-private/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/preview"
 )
 
 // Version is set from main.
@@ -171,7 +172,9 @@ func (a *App) View() string {
 	footer := a.footer()
 	bodyH := h - lipgloss.Height(footer)
 	body = lipgloss.NewStyle().Width(w).Height(bodyH).MaxHeight(bodyH).Render(body)
-	return lipgloss.JoinVertical(lipgloss.Left, body, footer)
+	// Kitty image uploads ride along at the start of the frame so they never
+	// interleave with the renderer's own writes.
+	return preview.Flush() + lipgloss.JoinVertical(lipgloss.Left, body, footer)
 }
 
 func (a *App) footer() string {

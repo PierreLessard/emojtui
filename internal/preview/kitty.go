@@ -25,11 +25,11 @@ var (
 	kittyEnabled bool
 	kittyTmux    bool
 
-	kittyMu    sync.Mutex
-	kittyIDs   = map[*image.NRGBA]int{}
-	kittyNext  = 1
-	kittyTTY   *os.File
-	kittyLimit = 400 // images kept before the cache is flushed
+	kittyMu      sync.Mutex
+	kittyIDs     = map[*image.NRGBA]int{}
+	kittyNext    = 1
+	kittyPending strings.Builder // escape sequences waiting for the next frame
+	kittyLimit   = 400           // images kept before the cache is flushed
 )
 
 // Kitty reports whether graphics-protocol rendering is active.
@@ -50,14 +50,6 @@ func Kitty() bool {
 			}
 		}
 		kittyTmux = os.Getenv("TMUX") != ""
-		if kittyEnabled {
-			f, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
-			if err != nil {
-				kittyEnabled = false
-				return
-			}
-			kittyTTY = f
-		}
 	})
 	return kittyEnabled
 }
@@ -94,14 +86,27 @@ var diacritics = []rune{
 	0x1D185, 0x1D186, 0x1D187, 0x1D188, 0x1D189, 0x1D1AA, 0x1D1AB, 0x1D1AC, 0x1D1AD, 0x1D242, 0x1D243, 0x1D244,
 }
 
+// kittyWrite queues an escape sequence. Sequences are never written to the
+// terminal directly: Bubble Tea owns the output stream, and writing to
+// /dev/tty concurrently interleaves bytes with the frame being rendered
+// (which shows up as base64 garbage on screen). Flush returns the queue so
+// the app can prepend it to the next frame.
 func kittyWrite(s string) {
-	if kittyTTY == nil {
-		return
-	}
 	if kittyTmux {
 		s = "\x1bPtmux;" + strings.ReplaceAll(s, "\x1b", "\x1b\x1b") + "\x1b\\"
 	}
-	kittyTTY.WriteString(s)
+	kittyPending.WriteString(s)
+}
+
+// Flush returns the queued graphics-protocol sequences and clears the
+// queue. Call it from the root View and emit the result at the very start
+// of the frame; the sequences are zero-width so layout is unaffected.
+func Flush() string {
+	kittyMu.Lock()
+	defer kittyMu.Unlock()
+	s := kittyPending.String()
+	kittyPending.Reset()
+	return s
 }
 
 // kittyUpload transmits img (once) and creates a virtual placement of
