@@ -12,7 +12,7 @@ import (
 	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
-// tileOut is one saved mega-emoji tile.
+// tileOut is one mega-emoji tile.
 type tileOut struct {
 	name  string
 	path  string
@@ -20,15 +20,17 @@ type tileOut struct {
 	media *ops.Media
 }
 
-// jobResult is what every operation produces.
+// jobResult is what every operation produces. Nothing is written to disk
+// until the result screen saves it.
 type jobResult struct {
 	op      opDef
 	before  *ops.Media
 	after   *ops.Media
 	encoded *ops.Encoded
-	outPath string
+	outPath string // proposed path (a folder for mega)
 	steps   []ops.Step
 	note    string
+	saved   bool
 
 	// mega emoji extras
 	tiles     []tileOut
@@ -52,7 +54,8 @@ type workDoneMsg struct {
 
 var workSeq int
 
-// work runs a job in the background and shows progress.
+// work runs a job in the background and shows progress, then swaps itself
+// for the result screen (so "back" from the result returns to the tool).
 type work struct {
 	st      *state
 	op      opDef
@@ -79,12 +82,14 @@ func (w *work) Hints() []keyHint {
 }
 
 func (w *work) Init() tea.Cmd {
-	w.started = time.Now()
-	id, ch, j := w.id, w.ch, w.job
-	go func() {
-		res, err := j(func(s ops.Step) { ch <- workStepMsg{id, s} })
-		ch <- workDoneMsg{id, res, err}
-	}()
+	if w.started.IsZero() {
+		w.started = time.Now()
+		id, ch, j := w.id, w.ch, w.job
+		go func() {
+			res, err := j(func(s ops.Step) { ch <- workStepMsg{id, s} })
+			ch <- workDoneMsg{id, res, err}
+		}()
+	}
 	return tea.Batch(w.spin.Tick, w.wait())
 }
 
@@ -125,14 +130,14 @@ func (w *work) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if m.res.steps == nil {
 			m.res.steps = w.steps
 		}
-		return w, push(newResult(w.st, m.res))
+		return w, replace(newResult(w.st, m.res))
 	}
 	return w, nil
 }
 
 func (w *work) View() string {
 	width, height := w.st.width, w.st.bodyHeight()
-	title := w.op.badge(w.st.ascii) + "  " + lipgloss.NewStyle().Foreground(w.op.color).Bold(true).Render(w.op.name)
+	title := w.op.title(w.st.ascii, "")
 	status := w.spin.View() + " " + sText.Render("working…") + sDim.Render(fmt.Sprintf("  %.1fs", time.Since(w.started).Seconds()))
 	if w.err != nil {
 		status = sRed.Render("✗ "+w.err.Error()) + "  " + sDim.Render("esc to go back")

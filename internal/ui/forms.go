@@ -15,7 +15,7 @@ import (
 	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
-// formScreen hosts a huh form on the left and the live preview on the right.
+// formScreen hosts a huh form with the live preview beside (or above) it.
 type formScreen struct {
 	st     *state
 	op     opDef
@@ -23,6 +23,7 @@ type formScreen struct {
 	prev   *previewer
 	onDone func() tea.Cmd
 	intro  string
+	extra  *ops.Media // a second image to show (overlay)
 }
 
 func newFormScreen(st *state, op opDef, intro string, form *huh.Form, onDone func() tea.Cmd) *formScreen {
@@ -32,26 +33,33 @@ func newFormScreen(st *state, op opDef, intro string, form *huh.Form, onDone fun
 
 func (f *formScreen) Title() string { return f.op.name }
 func (f *formScreen) Hints() []keyHint {
-	return []keyHint{{"↑↓/tab", "fields"}, {"←→/space", "change"}, {"⏎", "next"}, {"esc", "back"}}
+	return []keyHint{{"↑↓/tab", "fields"}, {"←→", "change"}, {"⏎", "next"}, {"esc", "back"}}
 }
 
-func (f *formScreen) formWidth() int {
-	w := f.st.width
-	if w >= 100 {
-		return w - f.previewWidth() - 6
+// geometry: form area and preview area.
+func (f *formScreen) geometry() (formW, formH, prevW, prevH int) {
+	w, h := f.st.width, f.st.bodyHeight()
+	if f.st.portrait() {
+		prevW = w - 4
+		prevH = minI(h*40/100, 22)
+		formW = w - 4
+		formH = h - prevH - 7
+		return
 	}
-	return w - 4
+	prevW = minI(w*45/100, 70)
+	formW = w - prevW - 6
+	formH = h - 4
+	prevH = h - 4
+	return
 }
 
-func (f *formScreen) previewWidth() int {
-	if f.st.width < 100 {
-		return 0
-	}
-	return minI(44, f.st.width/3)
+func (f *formScreen) resize() {
+	fw, fh, _, _ := f.geometry()
+	f.form = f.form.WithWidth(fw).WithHeight(maxI(8, fh))
 }
 
 func (f *formScreen) Init() tea.Cmd {
-	f.form = f.form.WithWidth(f.formWidth())
+	f.resize()
 	return tea.Batch(f.form.Init(), f.prev.play())
 }
 
@@ -63,7 +71,7 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		return f, pop
 	}
 	if _, ok := msg.(tea.WindowSizeMsg); ok {
-		f.form = f.form.WithWidth(f.formWidth())
+		f.resize()
 	}
 	model, cmd := f.form.Update(msg)
 	if fm, ok := model.(*huh.Form); ok {
@@ -79,32 +87,53 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (f *formScreen) View() string {
-	w, h := f.st.width, f.st.bodyHeight()
-	title := f.op.badge(f.st.ascii) + "  " + lipgloss.NewStyle().Foreground(f.op.color).Bold(true).Render(f.op.name)
+	w := f.st.width
+	fw, _, pw, ph := f.geometry()
+	title := f.op.title(f.st.ascii, "")
 	if f.intro != "" {
 		title += "\n" + sMuted.Width(w-4).Render(f.intro)
 	}
-	left := lipgloss.NewStyle().Width(f.formWidth()).Render(f.form.View())
-	body := left
-	if pw := f.previewWidth(); pw > 0 && f.st.media != nil {
-		inner := pw - 4
-		rows := h - 10
-		if rows < 4 {
-			rows = 4
-		}
-		f.prev.resize(inner, rows)
-		img := lipgloss.Place(inner, rows, lipgloss.Center, lipgloss.Center, f.prev.view())
-		m := f.st.media
-		cap := sMuted.Render(filepath.Base(m.Path)) + "\n" +
-			sDim.Render(fmt.Sprintf("%d×%d · %s · %s", m.Width(), m.Height(), strings.ToUpper(m.Format), ops.HumanBytes(m.Size)))
-		if m.Animated() {
-			cap += "\n" + sDim.Render(frameInfo(m))
-		}
-		panel := sPanel.Width(inner + 2).Render(lipgloss.JoinVertical(lipgloss.Left, img, "", cap))
-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, " ", panel)
+	formView := lipgloss.NewStyle().Width(fw).Render(f.form.View())
+	panel := f.previewPanel(pw, ph)
+	var body string
+	if f.st.portrait() {
+		body = lipgloss.JoinVertical(lipgloss.Left, panel, "", formView)
+	} else {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, formView, " ", panel)
 	}
-	_ = w
 	return lipgloss.NewStyle().Padding(0, 2).Render(lipgloss.JoinVertical(lipgloss.Left, title, "", body))
+}
+
+func (f *formScreen) previewPanel(width, height int) string {
+	inner := width - 4
+	m := f.st.media
+	cap := sMuted.Render(filepath.Base(m.Path)) + "\n" +
+		sDim.Render(fmt.Sprintf("%d×%d · %s · %s", m.Width(), m.Height(), strings.ToUpper(m.Format), ops.HumanBytes(m.Size)))
+	if m.Animated() {
+		cap += "\n" + sDim.Render(frameInfo(m))
+	}
+	rows := height - 2 - lipgloss.Height(cap) - 1
+	if f.extra != nil {
+		rows -= 7
+	}
+	if rows < 3 {
+		rows = 3
+	}
+	f.prev.resize(inner, rows)
+	img := lipgloss.Place(inner, rows, lipgloss.Center, lipgloss.Center, f.prev.view())
+	parts := []string{img, "", cap}
+	if f.extra != nil {
+		thumb := lipgloss.Place(inner, 5, lipgloss.Center, lipgloss.Center, previewStill(f.extra, inner, 5))
+		parts = append(parts, "", sMuted.Render("overlay: "+filepath.Base(f.extra.Path)), thumb)
+	}
+	return sPanel.Width(inner + 2).Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+}
+
+// yesNo is a left-aligned yes/no chooser (huh's Confirm centres its
+// buttons, which looks ragged in a column of fields).
+func yesNo(title, desc string, v *bool) *huh.Select[bool] {
+	return huh.NewSelect[bool]().Title(title).Description(desc).
+		Options(huh.NewOption("yes", true), huh.NewOption("no", false)).Value(v)
 }
 
 // ---------- Compress ----------
@@ -119,7 +148,7 @@ func newCompressForm(st *state) screen {
 	)
 	intro := "Finds the best-looking encoding that fits the budget. Nothing is touched until it has to be."
 	if st.media.Animated() {
-		intro = "Animated input: this runs the GIF ladder (palette → frame drop → downscale)."
+		intro = "Animated input: this runs the GIF ladder (palette → frame drop → downscale). GIF Squeeze has more knobs."
 	}
 	form := huh.NewForm(huh.NewGroup(
 		huh.NewSelect[int64]().Title("Size budget").
@@ -131,8 +160,8 @@ func newCompressForm(st *state) screen {
 			).Value(&budget),
 		huh.NewSelect[string]().Title("Format").Description("auto keeps transparency; JPEG only for opaque photos").
 			Options(huh.NewOption("auto", "auto"), huh.NewOption("PNG", "png"), huh.NewOption("JPEG", "jpeg")).Value(&format),
-		huh.NewConfirm().Title("Allow shrinking below 128 px if needed?").Affirmative("Yes").Negative("No").Value(&shrink),
-		huh.NewConfirm().Title("Dither when reducing colours?").Description("smoother gradients, slightly larger files").Affirmative("Yes").Negative("No").Value(&dither),
+		yesNo("Allow shrinking below 128 px if needed?", "", &shrink),
+		yesNo("Dither when reducing colours?", "smoother gradients, slightly larger files", &dither),
 	))
 	return newFormScreen(st, op, intro, form, func() tea.Cmd {
 		media := st.media
@@ -141,11 +170,8 @@ func newCompressForm(st *state) screen {
 			if res == nil || res.Encoded == nil {
 				return nil, err
 			}
-			out := ops.OutputPath(media.Path, "compressed", res.Encoded.Ext())
-			if werr := ops.WriteFile(out, res.Encoded.Data); werr != nil {
-				return nil, werr
-			}
-			return &jobResult{op: op, before: media, after: res.Media, encoded: res.Encoded, outPath: out, steps: res.Steps}, err
+			return &jobResult{op: op, before: media, after: res.Media, encoded: res.Encoded,
+				outPath: ops.OutputPath(media.Path, "compressed", res.Encoded.Ext()), steps: res.Steps}, err
 		}))
 	})
 }
@@ -169,9 +195,9 @@ func newSqueezeForm(st *state) screen {
 			Options(huh.NewOption("as is", 100), huh.NewOption("1.25×", 125), huh.NewOption("1.5×", 150), huh.NewOption("2×", 200), huh.NewOption("0.75×", 75), huh.NewOption("0.5×", 50)).Value(&speed),
 		huh.NewSelect[int64]().Title("Size budget").
 			Options(huh.NewOption("128 KB · Slack emoji", int64(ops.SlackMaxBytes)), huh.NewOption("64 KB", int64(64*1024)), huh.NewOption("256 KB", int64(256*1024))).Value(&budget),
-		huh.NewConfirm().Title("Drop frames if needed?").Description("keeps timing, halves frame count").Affirmative("Yes").Negative("No").Value(&drop),
-		huh.NewConfirm().Title("Downscale if needed?").Affirmative("Yes").Negative("No").Value(&shrink),
-		huh.NewConfirm().Title("Dither?").Affirmative("Yes").Negative("No").Value(&dither),
+		yesNo("Drop frames if needed?", "keeps timing, halves frame count", &drop),
+		yesNo("Downscale if needed?", "", &shrink),
+		yesNo("Dither?", "", &dither),
 	))
 	intro := fmt.Sprintf("%d frames · %.1fs · inter-frame diffing is always on.", len(st.media.Frames), float64(st.media.Duration())/1000)
 	return newFormScreen(st, op, intro, form, func() tea.Cmd {
@@ -181,11 +207,8 @@ func newSqueezeForm(st *state) screen {
 			if res == nil || res.Encoded == nil {
 				return nil, err
 			}
-			out := ops.OutputPath(media.Path, "squeezed", ".gif")
-			if werr := ops.WriteFile(out, res.Encoded.Data); werr != nil {
-				return nil, werr
-			}
-			return &jobResult{op: op, before: media, after: res.Media, encoded: res.Encoded, outPath: out, steps: res.Steps}, err
+			return &jobResult{op: op, before: media, after: res.Media, encoded: res.Encoded,
+				outPath: ops.OutputPath(media.Path, "squeezed", ".gif"), steps: res.Steps}, err
 		}))
 	})
 }
@@ -241,22 +264,22 @@ func newMegaForm(st *state) screen {
 		}),
 		intField("Rows", "", &rows, 1, 10),
 		intField("Columns", "", &cols, 1, 10),
-		huh.NewConfirm().Title("Square tiles?").Description("pads the canvas so the grid lines up in Slack").Affirmative("Yes").Negative("No").Value(&square),
-		huh.NewConfirm().Title("Compress every tile to Slack size?").Affirmative("Yes").Negative("No").Value(&compress),
+		yesNo("Square tiles?", "pads the canvas so the grid lines up in Slack", &square),
+		yesNo("Compress every tile to Slack size?", "", &compress),
 	))
-	return newFormScreen(st, op, "Slices the image into a grid. Each tile is saved as its own emoji, with the paste text alongside.", form, func() tea.Cmd {
+	return newFormScreen(st, op, "Slices the image into a grid. Each tile becomes its own emoji; the paste text is written alongside.", form, func() tea.Cmd {
 		media := st.media
 		r, _ := strconv.Atoi(strings.TrimSpace(rows))
 		c, _ := strconv.Atoi(strings.TrimSpace(cols))
 		return push(newWork(st, op, func(report func(ops.Step)) (*jobResult, error) {
 			tiles := ops.Split(media, r, c, square)
 			dir := filepath.Join(filepath.Dir(media.Path), name)
-			res := &jobResult{op: op, before: media, rows: r, cols: c}
+			res := &jobResult{op: op, before: media, rows: r, cols: c, outPath: dir}
 			var firstErr error
 			for _, t := range tiles {
 				tname := ops.TileName(name, t.Row, t.Col)
 				var enc *ops.Encoded
-				var after = t.Media
+				after := t.Media
 				if compress {
 					cr, err := ops.Compress(t.Media, ops.CompressOptions{}, func(s ops.Step) {
 						s.Label = tname + " · " + s.Label
@@ -277,17 +300,10 @@ func newMegaForm(st *state) screen {
 					enc = e
 					report(ops.Step{Label: tname, Bytes: int64(len(e.Data)), OK: ops.CheckSlack(e).Fits})
 				}
-				path := filepath.Join(dir, tname+enc.Ext())
-				if err := ops.WriteFile(path, enc.Data); err != nil {
-					return nil, err
-				}
-				res.tiles = append(res.tiles, tileOut{name: tname, path: path, enc: enc, media: after})
+				res.tiles = append(res.tiles, tileOut{name: tname, path: filepath.Join(dir, tname+enc.Ext()), enc: enc, media: after})
 			}
 			res.pasteText = ops.PasteText(name, r, c)
 			res.pastePath = filepath.Join(dir, name+".txt")
-			if err := ops.WriteFile(res.pastePath, []byte(res.pasteText)); err != nil {
-				return nil, err
-			}
 			return res, firstErr
 		}))
 	})
@@ -295,32 +311,25 @@ func newMegaForm(st *state) screen {
 
 // ---------- Overlay ----------
 
-func newOverlayForm(st *state) screen {
+// newOverlayForm asks how to apply an already-picked overlay image.
+func newOverlayForm(st *state, over *ops.Media) screen {
 	op := opByID(opOverlay)
 	media := st.media
 	var (
-		path    string
 		frames  = "all"
 		from    = "1"
 		to      = strconv.Itoa(len(media.Frames))
 		opacity = "100"
 		animate = true
 	)
-	picker := huh.NewFilePicker().Title("Overlay image").Description("PNG with transparency works best; GIFs animate too").
-		CurrentDirectory(filepath.Dir(media.Path)).AllowedTypes([]string{".png", ".gif", ".jpg", ".jpeg", ".webp"}).
-		ShowSize(true).Height(8).Picking(true).Value(&path).Validate(func(s string) error {
-		if s == "" {
-			return errors.New("pick a file")
-		}
-		return nil
-	})
-	fields := []huh.Field{picker}
+	var fields []huh.Field
 	if media.Animated() {
 		fields = append(fields,
-			huh.NewSelect[string]().Title("Which frames?").
-				Options(huh.NewOption("all frames", "all"), huh.NewOption("a range", "range")).Value(&frames),
-			huh.NewConfirm().Title("If the overlay is a GIF, play it?").Affirmative("Yes").Negative("No").Value(&animate),
-		)
+			huh.NewSelect[string]().Title("Which frames of the base?").
+				Options(huh.NewOption("all frames", "all"), huh.NewOption("a range", "range")).Value(&frames))
+	}
+	if over.Animated() {
+		fields = append(fields, yesNo("Play the overlay's animation?", fmt.Sprintf("the overlay has %d frames", len(over.Frames)), &animate))
 	}
 	fields = append(fields, intField("Opacity %", "", &opacity, 1, 100))
 	groups := []*huh.Group{huh.NewGroup(fields...)}
@@ -332,28 +341,27 @@ func newOverlayForm(st *state) screen {
 		).WithHideFunc(func() bool { return frames != "range" }))
 	}
 	form := huh.NewForm(groups...)
-	return newFormScreen(st, op, "Stamp an image on top, then place it interactively.", form, func() tea.Cmd {
-		return func() tea.Msg {
-			over, err := ops.Load(path)
-			if err != nil {
-				return toastMsg{text: err.Error(), bad: true}
+	kind := "still"
+	if over.Animated() {
+		kind = fmt.Sprintf("GIF, %d frames", len(over.Frames))
+	}
+	fs := newFormScreen(st, op, fmt.Sprintf("Overlay: %s (%d×%d, %s). Next you place it on the image.", filepath.Base(over.Path), over.Width(), over.Height(), kind), form, func() tea.Cmd {
+		o := ops.OverlayOptions{ScalePct: 100, Opacity: atoi(opacity, 100), FrameFrom: 0, FrameTo: -1, Animate: animate}
+		if frames == "range" {
+			o.FrameFrom = atoi(from, 1) - 1
+			o.FrameTo = atoi(to, len(media.Frames)) - 1
+			if o.FrameTo < o.FrameFrom {
+				o.FrameFrom, o.FrameTo = o.FrameTo, o.FrameFrom
 			}
-			o := ops.OverlayOptions{ScalePct: 100, Opacity: atoi(opacity, 100), FrameFrom: 0, FrameTo: -1, Animate: animate}
-			if frames == "range" {
-				o.FrameFrom = atoi(from, 1) - 1
-				o.FrameTo = atoi(to, len(media.Frames)) - 1
-				if o.FrameTo < o.FrameFrom {
-					o.FrameFrom, o.FrameTo = o.FrameTo, o.FrameFrom
-				}
-			}
-			// start at a sensible size: a third of the base, centred
-			target := maxI(8, media.Width()/3)
-			o.ScalePct = maxI(1, target*100/maxI(1, over.Width()))
-			w, h := ops.OverlaySize(over, o.ScalePct)
-			o.X, o.Y = (media.Width()-w)/2, (media.Height()-h)/2
-			return pushMsg{newPlacer(st, over, o)}
 		}
+		target := maxI(8, media.Width()/3)
+		o.ScalePct = maxI(1, target*100/maxI(1, over.Width()))
+		w, h := ops.OverlaySize(over, o.ScalePct)
+		o.X, o.Y = (media.Width()-w)/2, (media.Height()-h)/2
+		return push(newPlacer(st, over, o))
 	})
+	fs.extra = over
+	return fs
 }
 
 func atoi(s string, def int) int {

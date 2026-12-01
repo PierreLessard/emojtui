@@ -12,13 +12,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	_ "github.com/gen2brain/avif"
 	_ "golang.org/x/image/webp"
 )
 
 // SupportedExt reports whether a filename has an extension moji can open.
 func SupportedExt(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif":
 		return true
 	}
 	return false

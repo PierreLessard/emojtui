@@ -110,19 +110,21 @@ func (p *placer) apply() tea.Cmd {
 			return nil, err
 		}
 		report(ops.Step{Label: "overlay", Bytes: int64(len(e.Data)), OK: ops.CheckSlack(e).Fits})
-		path := ops.OutputPath(media.Path, "overlay", e.Ext())
-		if err := ops.WriteFile(path, e.Data); err != nil {
-			return nil, err
-		}
-		return &jobResult{op: op, before: media, after: out, encoded: e, outPath: path}, nil
+		return &jobResult{op: op, before: media, after: out, encoded: e, outPath: ops.OutputPath(media.Path, "overlay", e.Ext())}, nil
 	}))
 }
 
 func (p *placer) View() string {
 	w, h := p.st.width, p.st.bodyHeight()
+	portrait := p.st.portrait()
 	sideW := minI(38, w/3)
 	mainW := w - sideW - 9
 	rows := h - 6
+	if portrait {
+		sideW = w - 4
+		mainW = w - 8
+		rows = h - 16
+	}
 	if rows < 4 {
 		rows = 4
 	}
@@ -153,7 +155,11 @@ func (p *placer) View() string {
 		rangeLine = fmt.Sprintf("%d – %d", p.o.FrameFrom+1, p.lastFrame()+1)
 	}
 	thumbRows := minI(8, rows/3)
-	thumb := lipgloss.Place(sideW-4, thumbRows, lipgloss.Center, lipgloss.Center, preview.Render(p.over.First(), sideW-4, thumbRows, true))
+	thumbW := sideW - 4
+	if portrait {
+		thumbW, thumbRows = 24, 8
+	}
+	thumb := lipgloss.Place(thumbW, thumbRows, lipgloss.Center, lipgloss.Center, preview.Render(p.over.First(), thumbW, thumbRows, true))
 	info := kv([][2]string{
 		{"overlay", filepath.Base(p.over.Path)},
 		{"size", fmt.Sprintf("%d × %d px (%d%%)", ow, oh, p.o.ScalePct)},
@@ -163,9 +169,16 @@ func (p *placer) View() string {
 		{"viewing", frameLine},
 		{"step", fmt.Sprintf("%d px", p.step)},
 	})
-	side := sPanel.Width(sideW - 2).Render(lipgloss.JoinVertical(lipgloss.Left, sAccent.Render("overlay"), thumb, "", info))
-	title := opByID(opOverlay).badge(p.st.ascii) + "  " + lipgloss.NewStyle().Foreground(cBlue).Bold(true).Render("Overlay") +
-		sDim.Render("  place it, then press enter")
+	var side string
+	if portrait {
+		side = sPanel.Width(sideW - 2).Render(lipgloss.JoinHorizontal(lipgloss.Top, thumb, "  ", lipgloss.JoinVertical(lipgloss.Left, gradient("› overlay", "#9CC7E8", "#C9A7EB"), info)))
+	} else {
+		side = sPanel.Width(sideW - 2).Render(lipgloss.JoinVertical(lipgloss.Left, gradient("› overlay", "#9CC7E8", "#C9A7EB"), thumb, "", info))
+	}
+	title := opByID(opOverlay).title(p.st.ascii, "place it, then press enter")
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sPanelActive.Render(main), " ", side)
+	if portrait {
+		body = lipgloss.JoinVertical(lipgloss.Left, sPanelActive.Render(main), side)
+	}
 	return lipgloss.NewStyle().Padding(0, 2).Render(lipgloss.JoinVertical(lipgloss.Left, title, "", body))
 }

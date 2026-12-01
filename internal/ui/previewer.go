@@ -93,6 +93,14 @@ func (p *previewer) view() string {
 	return s
 }
 
+// previewStill renders the first frame of m into cols×rows.
+func previewStill(m *ops.Media, cols, rows int) string {
+	if m == nil || cols < 1 || rows < 1 {
+		return ""
+	}
+	return preview.Render(m.First(), cols, rows, true)
+}
+
 // current returns the frame being displayed.
 func (p *previewer) current() *image.NRGBA {
 	if p.media == nil {

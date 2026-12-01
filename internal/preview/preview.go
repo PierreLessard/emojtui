@@ -41,16 +41,54 @@ func FitScale(w, h, cols, rows int) (pw, ph int, scale float64) {
 
 // Fit scales img to fit into cols×rows cells, returning the scaled image
 // and the scale factor.
+// On a kitty-capable terminal the image is kept at SS() pixels per cell
+// column so it stays sharp; the scale factor accounts for that.
 func Fit(img *image.NRGBA, cols, rows int) (*image.NRGBA, float64) {
 	b := img.Bounds()
 	pw, ph, s := FitScale(b.Dx(), b.Dy(), cols, rows)
+	ss := SS()
+	if ss > 1 {
+		// never upscale the source just to fill the supersample budget
+		if pw*ss > b.Dx() || ph*ss > b.Dy() {
+			f := float64(b.Dx()) / float64(pw*ss)
+			if g := float64(b.Dy()) / float64(ph*ss); g < f {
+				f = g
+			}
+			if f < 1 {
+				w2, h2 := maxI(pw, int(float64(pw*ss)*f)), maxI(ph, int(float64(ph*ss)*f))
+				return ops.Scale(img, w2, h2), s * float64(w2) / float64(pw)
+			}
+		}
+		return ops.Scale(img, pw*ss, ph*ss), s * float64(ss)
+	}
 	return ops.Scale(img, pw, ph), s
 }
 
-// Cells returns the cell size the scaled image occupies.
+// SS is the supersample factor Fit uses (1 for half-blocks, 8 for kitty).
+func SS() int { return supersample() }
+
+// Cells returns the cell size a fitted image occupies.
 func Cells(img *image.NRGBA) (cols, rows int) {
 	b := img.Bounds()
+	if ss := SS(); ss > 1 {
+		return cellsFor(b.Dx(), b.Dy())
+	}
 	return b.Dx(), (b.Dy() + 1) / 2
+}
+
+// cellsFor maps a fitted (possibly supersampled) image size to cells.
+func cellsFor(w, h int) (int, int) {
+	ss := SS()
+	cols := (w + ss - 1) / ss
+	rows := (h + 2*ss - 1) / (2 * ss)
+	return maxI(cols, 1), maxI(rows, 1)
+}
+
+func maxI(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 type rgb struct {
@@ -64,6 +102,14 @@ type rgb struct {
 func Blocks(img *image.NRGBA, checker bool) string {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
+	if Kitty() {
+		cols, rows := cellsFor(w, h)
+		src := img
+		if checker {
+			src = withChecker(img)
+		}
+		return kittyCells(kittyUpload(src, cols, rows), cols, rows)
+	}
 	var sb strings.Builder
 	sb.Grow(w * h * 12)
 	rows := (h + 1) / 2
@@ -186,19 +232,32 @@ func Dim(img *image.NRGBA, rect image.Rectangle) {
 	}
 }
 
-// Outline draws a 1px rectangle outline in colour c.
+// Outline draws a rectangle outline in colour c, one cell-pixel thick.
 func Outline(img *image.NRGBA, rect image.Rectangle, c color.NRGBA) {
 	rect = rect.Intersect(img.Bounds())
 	if rect.Empty() {
 		return
 	}
+	t := SS()
 	for x := rect.Min.X; x < rect.Max.X; x++ {
-		img.SetNRGBA(x, rect.Min.Y, c)
-		img.SetNRGBA(x, rect.Max.Y-1, c)
+		for k := 0; k < t; k++ {
+			if rect.Min.Y+k < rect.Max.Y {
+				img.SetNRGBA(x, rect.Min.Y+k, c)
+			}
+			if rect.Max.Y-1-k >= rect.Min.Y {
+				img.SetNRGBA(x, rect.Max.Y-1-k, c)
+			}
+		}
 	}
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		img.SetNRGBA(rect.Min.X, y, c)
-		img.SetNRGBA(rect.Max.X-1, y, c)
+		for k := 0; k < t; k++ {
+			if rect.Min.X+k < rect.Max.X {
+				img.SetNRGBA(rect.Min.X+k, y, c)
+			}
+			if rect.Max.X-1-k >= rect.Min.X {
+				img.SetNRGBA(rect.Max.X-1-k, y, c)
+			}
+		}
 	}
 }
 

@@ -35,7 +35,7 @@ func testMedia(w, h, frames int) *ops.Media {
 // view is not taller than the body.
 func checkFits(t *testing.T, name string, st *state, view string) {
 	t.Helper()
-	lines := strings.Split(view, "\n")
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
 	for i, l := range lines {
 		if w := lipgloss.Width(l); w > st.width {
 			t.Errorf("%s: line %d is %d wide (> %d)", name, i, w, st.width)
@@ -48,7 +48,7 @@ func checkFits(t *testing.T, name string, st *state, view string) {
 }
 
 func TestScreensFit(t *testing.T) {
-	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}} {
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {100, 70}, {120, 100}} {
 		for _, frames := range []int{1, 6} {
 			st := &state{width: size[0], height: size[1], media: testMedia(900, 600, frames)}
 			name := func(s string) string {
@@ -76,7 +76,7 @@ func TestScreensFit(t *testing.T) {
 			f.Init()
 			checkFits(t, name("form"), st, f.View())
 
-			br := newBrowser(st, opCompress)
+			br := newBrowser(st, "open", func(*ops.Media) tea.Cmd { return nil })
 			br.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			checkFits(t, name("browse"), st, br.View())
 		}
@@ -118,4 +118,16 @@ func ansiStrip(s string) string {
 		}
 	}
 	return b.String()
+}
+
+func TestKittyPlaceholderWidth(t *testing.T) {
+	// placeholder rows must measure exactly `cols` cells or panels wrap
+	for _, cols := range []int{1, 10, 57} {
+		s := kittyCellsForTest(7, cols, 2)
+		for _, l := range strings.Split(s, "\n") {
+			if w := lipgloss.Width(l); w != cols {
+				t.Fatalf("placeholder row measures %d, want %d", w, cols)
+			}
+		}
+	}
 }

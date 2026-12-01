@@ -21,18 +21,23 @@ type entry struct {
 	dir   bool
 	size  int64
 	image bool
+	mod   time.Time
 }
 
-// browser is a file picker with a live image preview.
+// browser is a file picker: type to filter the current folder live, see a
+// preview of the highlighted image, enter to pick.
 type browser struct {
 	st      *state
-	then    opID
+	purpose string
+	onPick  func(*ops.Media) tea.Cmd
 	dir     string
-	entries []entry
+	all     []entry // everything in dir
+	entries []entry // after filter
+	filter  string
 	cur     int
 	top     int
 	hidden  bool
-	typing  bool
+	typing  bool // path entry mode
 	input   textinput.Model
 	prev    *previewer
 	pmedia  *ops.Media
@@ -50,12 +55,12 @@ type browsePreviewMsg struct {
 	err   error
 }
 
-func newBrowser(st *state, then opID) *browser {
+func newBrowser(st *state, purpose string, onPick func(*ops.Media) tea.Cmd) *browser {
 	ti := textinput.New()
-	ti.Prompt = sPink.Render("path ")
-	ti.Placeholder = "~/Downloads/party.gif"
+	ti.Prompt = sPink.Render("path › ")
+	ti.Placeholder = "~/Downloads"
 	ti.CharLimit = 512
-	b := &browser{st: st, then: then, input: ti, prev: newPreviewer(nil)}
+	b := &browser{st: st, purpose: purpose, onPick: onPick, input: ti, prev: newPreviewer(nil)}
 	start, _ := os.Getwd()
 	if st.media != nil {
 		start = filepath.Dir(st.media.Path)
@@ -66,25 +71,43 @@ func newBrowser(st *state, then opID) *browser {
 
 func (b *browser) Title() string { return "open" }
 
-func (b *browser) Init() tea.Cmd { return b.debounce() }
+func (b *browser) Init() tea.Cmd {
+	b.refresh()
+	return b.debounce()
+}
 
 func (b *browser) Hints() []keyHint {
 	if b.typing {
 		return []keyHint{{"⏎", "go"}, {"esc", "cancel"}}
 	}
-	return []keyHint{{"↑↓", "move"}, {"⏎", "open"}, {"←", "parent"}, {"/", "type path"}, {"~", "home"}, {".", "hidden"}, {"esc", "back"}}
+	return []keyHint{{"type", "filter"}, {"↑↓", "move"}, {"⏎", "pick"}, {"←", "up a folder"}, {"ctrl+l", "type a path"}, {"ctrl+r", "refresh"}, {"ctrl+h", "hidden"}, {"esc", "back"}}
 }
 
 func (b *browser) setDir(dir string) {
 	dir, _ = filepath.Abs(dir)
-	ents, err := os.ReadDir(dir)
-	if err != nil {
+	if _, err := os.ReadDir(dir); err != nil {
 		b.perr = err.Error()
 		return
 	}
 	b.dir = dir
-	b.entries = nil
+	b.filter = ""
 	b.cur, b.top = 0, 0
+	b.refresh()
+}
+
+// refresh re-reads the current directory, keeping the cursor on the same
+// file when possible.
+func (b *browser) refresh() {
+	var keep string
+	if e := b.selected(); e != nil {
+		keep = e.path
+	}
+	ents, err := os.ReadDir(b.dir)
+	if err != nil {
+		b.perr = err.Error()
+		return
+	}
+	b.all = nil
 	for _, e := range ents {
 		name := e.Name()
 		if !b.hidden && strings.HasPrefix(name, ".") {
@@ -96,21 +119,85 @@ func (b *browser) setDir(dir string) {
 		}
 		isDir := e.IsDir()
 		if info.Mode()&os.ModeSymlink != 0 {
-			if st, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			if st, err := os.Stat(filepath.Join(b.dir, name)); err == nil {
 				isDir = st.IsDir()
 			}
 		}
 		if !isDir && !ops.SupportedExt(name) {
 			continue
 		}
-		b.entries = append(b.entries, entry{name: name, path: filepath.Join(dir, name), dir: isDir, size: info.Size(), image: !isDir})
+		b.all = append(b.all, entry{name: name, path: filepath.Join(b.dir, name), dir: isDir, size: info.Size(), image: !isDir, mod: info.ModTime()})
 	}
-	sort.Slice(b.entries, func(i, j int) bool {
-		if b.entries[i].dir != b.entries[j].dir {
-			return b.entries[i].dir
+	sort.Slice(b.all, func(i, j int) bool {
+		if b.all[i].dir != b.all[j].dir {
+			return b.all[i].dir
 		}
-		return strings.ToLower(b.entries[i].name) < strings.ToLower(b.entries[j].name)
+		return strings.ToLower(b.all[i].name) < strings.ToLower(b.all[j].name)
 	})
+	b.applyFilter()
+	for i, e := range b.entries {
+		if e.path == keep {
+			b.cur = i
+		}
+	}
+}
+
+// applyFilter narrows entries to those matching the filter (case-insensitive
+// subsequence, so "prk" matches "pierre-parka.png"). Ties go to the newest
+// file so the thing you just downloaded is near the top.
+func (b *browser) applyFilter() {
+	f := strings.ToLower(strings.TrimSpace(b.filter))
+	if f == "" {
+		b.entries = b.all
+	} else {
+		b.entries = nil
+		type scored struct {
+			e     entry
+			score int
+		}
+		var hits []scored
+		for _, e := range b.all {
+			if s, ok := fuzzyScore(strings.ToLower(e.name), f); ok {
+				hits = append(hits, scored{e, s})
+			}
+		}
+		sort.SliceStable(hits, func(i, j int) bool {
+			if hits[i].score != hits[j].score {
+				return hits[i].score > hits[j].score
+			}
+			return hits[i].e.mod.After(hits[j].e.mod)
+		})
+		for _, h := range hits {
+			b.entries = append(b.entries, h.e)
+		}
+	}
+	if b.cur >= len(b.entries) {
+		b.cur = maxI(0, len(b.entries)-1)
+	}
+	b.top = 0
+}
+
+// fuzzyScore matches pattern as a subsequence of s; contiguous and prefix
+// matches score higher.
+func fuzzyScore(s, pattern string) (int, bool) {
+	if strings.Contains(s, pattern) {
+		score := 100 - strings.Index(s, pattern)
+		if strings.HasPrefix(s, pattern) {
+			score += 50
+		}
+		return score, true
+	}
+	i, score, run := 0, 0, 0
+	for _, r := range s {
+		if i < len(pattern) && r == rune(pattern[i]) {
+			i++
+			run++
+			score += run
+		} else {
+			run = 0
+		}
+	}
+	return score, i == len(pattern)
 }
 
 func (b *browser) debounce() tea.Cmd {
@@ -136,18 +223,20 @@ func (b *browser) selected() *entry {
 	return &b.entries[b.cur]
 }
 
-func (b *browser) open(path string) tea.Cmd {
-	// Reuse the preview if it is the same file, otherwise load.
+func (b *browser) pick(path string) tea.Cmd {
 	if b.pmedia != nil && b.ppath == path {
-		m := b.pmedia
-		return func() tea.Msg { return mediaLoadedMsg{media: m, then: b.then} }
+		return b.onPick(b.pmedia)
 	}
+	onPick := b.onPick
 	return func() tea.Msg {
 		m, err := ops.Load(path)
 		if err != nil {
 			return toastMsg{text: err.Error(), bad: true}
 		}
-		return mediaLoadedMsg{media: m, then: b.then}
+		if cmd := onPick(m); cmd != nil {
+			return cmd()
+		}
+		return nil
 	}
 }
 
@@ -204,21 +293,26 @@ func (b *browser) Update(msg tea.Msg) (screen, tea.Cmd) {
 					b.setDir(p)
 					return b, b.debounce()
 				}
-				return b, b.open(p)
+				return b, b.pick(p)
 			}
 			var cmd tea.Cmd
 			b.input, cmd = b.input.Update(msg)
 			return b, cmd
 		}
 		switch m.String() {
-		case "esc", "q":
+		case "esc":
+			if b.filter != "" {
+				b.filter = ""
+				b.applyFilter()
+				return b, b.debounce()
+			}
 			return b, pop
-		case "up", "k":
+		case "up":
 			if b.cur > 0 {
 				b.cur--
 			}
 			return b, b.debounce()
-		case "down", "j":
+		case "down":
 			if b.cur < len(b.entries)-1 {
 				b.cur++
 			}
@@ -229,28 +323,36 @@ func (b *browser) Update(msg tea.Msg) (screen, tea.Cmd) {
 		case "pgdown":
 			b.cur = minI(len(b.entries)-1, b.cur+10)
 			return b, b.debounce()
-		case "home", "g":
+		case "home":
 			b.cur = 0
 			return b, b.debounce()
-		case "end", "G":
+		case "end":
 			b.cur = maxI(0, len(b.entries)-1)
 			return b, b.debounce()
-		case "left", "backspace", "h":
+		case "backspace":
+			if b.filter != "" {
+				b.filter = b.filter[:len(b.filter)-1]
+				b.applyFilter()
+				return b, b.debounce()
+			}
 			b.setDir(filepath.Dir(b.dir))
 			return b, b.debounce()
-		case "~":
-			home, _ := os.UserHomeDir()
-			b.setDir(home)
+		case "left":
+			b.setDir(filepath.Dir(b.dir))
 			return b, b.debounce()
-		case ".":
-			b.hidden = !b.hidden
-			b.setDir(b.dir)
-			return b, b.debounce()
-		case "/":
+		case "ctrl+l":
 			b.typing = true
-			b.input.SetValue("")
+			b.input.SetValue(shortenPath(b.dir, 200) + "/")
+			b.input.CursorEnd()
 			return b, b.input.Focus()
-		case "enter", "right", "l":
+		case "ctrl+r":
+			b.refresh()
+			return b, tea.Batch(b.debounce(), toast("refreshed"))
+		case "ctrl+h":
+			b.hidden = !b.hidden
+			b.refresh()
+			return b, b.debounce()
+		case "enter", "right", "tab":
 			e := b.selected()
 			if e == nil {
 				return b, nil
@@ -259,7 +361,21 @@ func (b *browser) Update(msg tea.Msg) (screen, tea.Cmd) {
 				b.setDir(e.path)
 				return b, b.debounce()
 			}
-			return b, b.open(e.path)
+			if m.String() == "tab" {
+				return b, nil
+			}
+			return b, b.pick(e.path)
+		default:
+			if m.String() == "~" && b.filter == "" {
+				home, _ := os.UserHomeDir()
+				b.setDir(home)
+				return b, b.debounce()
+			}
+			if m.Type == tea.KeyRunes && len(m.Runes) > 0 {
+				b.filter += string(m.Runes)
+				b.applyFilter()
+				return b, b.debounce()
+			}
 		}
 	}
 	return b, nil
@@ -275,25 +391,53 @@ func expandHome(p string) string {
 
 func (b *browser) View() string {
 	w, h := b.st.width, b.st.bodyHeight()
-	listW := w * 5 / 9
-	if listW > 64 {
-		listW = 64
+	portrait := b.st.portrait()
+
+	title := gradient("› "+b.purpose, "#F4A6C6", "#C9A7EB")
+	var listW, listH, prevW, prevH int
+	if portrait {
+		listW, prevW = w-2, w-2
+		prevH = (h - 1) * 55 / 100
+		listH = h - 1 - prevH - 4 // list panel chrome: 2 borders + 2 header lines
+	} else {
+		listW = w * 2 / 5
+		if listW > 56 {
+			listW = 56
+		}
+		prevW = w - listW - 3
+		prevH = h - 1
+		listH = prevH - 4
 	}
-	prevW := w - listW - 3
-	title := sAccent.Render("open a file")
-	if b.then != opNone {
-		title += sDim.Render("  for ") + sText.Render(opByID(b.then).name)
-	}
-	dirLine := sCyan.Render(shortenPath(b.dir, listW-4))
-	if b.typing {
-		b.input.Width = listW - 10
-		dirLine = b.input.View()
-	}
-	listH := h - 7
 	if listH < 3 {
 		listH = 3
 	}
-	// keep cursor in view
+	list := b.viewList(listW, listH)
+	pv := b.viewPreview(prevW, prevH)
+	var body string
+	if portrait {
+		body = lipgloss.JoinVertical(lipgloss.Left, pv, list)
+	} else {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, list, " ", pv)
+	}
+	return lipgloss.NewStyle().Padding(0, 1).Render(lipgloss.JoinVertical(lipgloss.Left, title, body))
+}
+
+func (b *browser) viewList(width, listH int) string {
+	inner := width - 4
+	dirLine := sCyan.Render(shortenPath(b.dir, inner))
+	if b.typing {
+		b.input.Width = inner - 8
+		dirLine = b.input.View()
+	}
+	filterLine := sDim.Render(fmt.Sprintf("type to filter · %d items", len(b.entries)))
+	if b.filter != "" {
+		n := len(b.entries)
+		word := "matches"
+		if n == 1 {
+			word = "match"
+		}
+		filterLine = sPink.Render("› ") + sBold.Render(b.filter) + sDim.Render(fmt.Sprintf("  %d %s", n, word))
+	}
 	if b.cur < b.top {
 		b.top = b.cur
 	}
@@ -318,7 +462,7 @@ func (b *browser) View() string {
 				name = sBold.Render(e.name)
 			}
 		}
-		avail := listW - 4 - 2 - lipgloss.Width(right) - 1
+		avail := inner - 2 - lipgloss.Width(right) - 1
 		if lipgloss.Width(name) > avail {
 			name = lipgloss.NewStyle().MaxWidth(avail).Render(name)
 		}
@@ -329,38 +473,46 @@ func (b *browser) View() string {
 		lines = append(lines, cursor+name+strings.Repeat(" ", pad)+right)
 	}
 	if len(b.entries) == 0 {
-		lines = append(lines, sDim.Render("  no images here"))
+		if b.filter != "" {
+			lines = append(lines, sDim.Render("  nothing matches"))
+		} else {
+			lines = append(lines, sDim.Render("  no images here"))
+		}
 	}
 	for len(lines) < listH {
 		lines = append(lines, "")
 	}
-	list := sPanelActive.Width(listW - 2).Render(lipgloss.JoinVertical(lipgloss.Left, dirLine, "", strings.Join(lines, "\n")))
+	return sPanelActive.Width(inner + 2).Render(lipgloss.JoinVertical(lipgloss.Left, dirLine, filterLine, strings.Join(lines, "\n")))
+}
 
-	// preview panel
-	pInner := prevW - 4
+func (b *browser) viewPreview(width, height int) string {
+	inner := width - 4
+	bodyH := height - 2
 	var pbody string
 	switch {
 	case b.pmedia != nil:
-		rows := listH - 4
-		b.prev.resize(pInner, rows)
-		img := lipgloss.Place(pInner, rows, lipgloss.Center, lipgloss.Center, b.prev.view())
 		m := b.pmedia
 		info := kv([][2]string{
 			{"size", fmt.Sprintf("%d×%d px", m.Width(), m.Height())},
 			{"file", ops.HumanBytes(m.Size) + " " + strings.ToUpper(m.Format)},
 			{"frames", frameInfo(m)},
 		})
-		pbody = lipgloss.JoinVertical(lipgloss.Left, img, "", info, slackVerdictLine(m))
+		verdict := slackVerdictLine(m)
+		rows := bodyH - 4
+		if rows < 2 {
+			rows = 2
+		}
+		b.prev.resize(inner, rows)
+		img := lipgloss.Place(inner, rows, lipgloss.Center, lipgloss.Center, b.prev.view())
+		pbody = lipgloss.JoinVertical(lipgloss.Left, img, info, verdict)
 	case b.loading:
-		pbody = lipgloss.Place(pInner, listH, lipgloss.Center, lipgloss.Center, sDim.Render("loading…"))
+		pbody = lipgloss.Place(inner, bodyH, lipgloss.Center, lipgloss.Center, sDim.Render("loading…"))
 	case b.perr != "":
-		pbody = lipgloss.Place(pInner, listH, lipgloss.Center, lipgloss.Center, sRed.Render(b.perr))
+		pbody = lipgloss.Place(inner, bodyH, lipgloss.Center, lipgloss.Center, sRed.Render(b.perr))
 	default:
-		pbody = lipgloss.Place(pInner, listH, lipgloss.Center, lipgloss.Center, sDim.Render("move over an image to preview it"))
+		pbody = lipgloss.Place(inner, bodyH, lipgloss.Center, lipgloss.Center, sDim.Render("move over an image to preview it"))
 	}
-	pv := sPanel.Width(pInner + 2).Render(lipgloss.JoinVertical(lipgloss.Left, sMuted.Render("preview"), "", pbody))
-	body := lipgloss.JoinHorizontal(lipgloss.Top, list, " ", pv)
-	return lipgloss.NewStyle().Padding(0, 1).Render(lipgloss.JoinVertical(lipgloss.Left, title, "", body))
+	return sPanel.Width(inner + 2).Render(pbody)
 }
 
 func shortenPath(p string, max int) string {

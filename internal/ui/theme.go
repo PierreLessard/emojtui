@@ -138,8 +138,13 @@ type keyHint struct{ key, desc string }
 
 func keybar(hints []keyHint, width int) string {
 	var parts []string
-	for _, h := range hints {
-		parts = append(parts, sKey.Render(h.key)+" "+sKeyD.Render(h.desc))
+	for i, h := range hints {
+		// keys drift from sakura to ube across the bar
+		t := float64(i) / float64(maxI(len(hints)-1, 1))
+		r1, g1, b1 := hexToRGB("#F4A6C6")
+		r2, g2, b2 := hexToRGB("#C9A7EB")
+		col := lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", lerp(r1, r2, t), lerp(g1, g2, t), lerp(b1, b2, t)))
+		parts = append(parts, sKey.Background(col).Render(h.key)+" "+sKeyD.Render(h.desc))
 	}
 	s := strings.Join(parts, "  ")
 	if width > 0 && lipgloss.Width(s) > width {

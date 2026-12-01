@@ -172,19 +172,21 @@ func (c *cropper) apply() tea.Cmd {
 			return nil, err
 		}
 		report(ops.Step{Label: fmt.Sprintf("crop %d×%d", rect.Dx(), rect.Dy()), Bytes: int64(len(e.Data)), OK: ops.CheckSlack(e).Fits})
-		path := ops.OutputPath(media.Path, "cropped", e.Ext())
-		if err := ops.WriteFile(path, e.Data); err != nil {
-			return nil, err
-		}
-		return &jobResult{op: op, before: media, after: out, encoded: e, outPath: path}, nil
+		return &jobResult{op: op, before: media, after: out, encoded: e, outPath: ops.OutputPath(media.Path, "cropped", e.Ext())}, nil
 	}))
 }
 
 func (c *cropper) View() string {
 	w, h := c.st.width, c.st.bodyHeight()
+	portrait := c.st.portrait()
 	sideW := minI(36, w/3)
 	mainW := w - sideW - 9
 	rows := h - 6
+	if portrait {
+		sideW = w - 4
+		mainW = w - 8
+		rows = h - 16
+	}
 	if rows < 4 {
 		rows = 4
 	}
@@ -200,6 +202,7 @@ func (c *cropper) View() string {
 		c.scaled[fi] = base
 	} else {
 		_, _, scale = preview.FitScale(c.st.media.Width(), c.st.media.Height(), mainW, rows)
+		scale *= float64(base.Bounds().Dx()) / float64(maxI(1, int(float64(c.st.media.Width())*scale+0.5)))
 	}
 	img := image.NewNRGBA(base.Bounds())
 	copy(img.Pix, base.Pix)
@@ -211,7 +214,11 @@ func (c *cropper) View() string {
 	// side panel: numbers + a small preview of the crop
 	cropped := ops.Crop(ops.Still(c.st.media.Frames[fi], ""), c.rect)
 	thumbRows := minI(10, rows/2)
-	thumb := lipgloss.Place(sideW-4, thumbRows, lipgloss.Center, lipgloss.Center, preview.Render(cropped.First(), sideW-4, thumbRows, true))
+	thumbW := sideW - 4
+	if portrait {
+		thumbW, thumbRows = 24, 8
+	}
+	thumb := lipgloss.Place(thumbW, thumbRows, lipgloss.Center, lipgloss.Center, preview.Render(cropped.First(), thumbW, thumbRows, true))
 	lock := sDim.Render("off")
 	if c.square {
 		lock = sGreen.Render("on")
@@ -226,9 +233,16 @@ func (c *cropper) View() string {
 		{"square", lock},
 		{"step", fmt.Sprintf("%d px", c.step)},
 	})
-	side := sPanel.Width(sideW - 2).Render(lipgloss.JoinVertical(lipgloss.Left, sAccent.Render("crop"), thumb, "", info, "", fits))
-	title := opByID(opCrop).badge(c.st.ascii) + "  " + lipgloss.NewStyle().Foreground(cCyan).Bold(true).Render("Crop") +
-		sDim.Render(fmt.Sprintf("  %d×%d source", c.st.media.Width(), c.st.media.Height()))
+	var side string
+	if portrait {
+		side = sPanel.Width(sideW - 2).Render(lipgloss.JoinHorizontal(lipgloss.Top, thumb, "  ", lipgloss.JoinVertical(lipgloss.Left, gradient("› crop", "#A6D8F0", "#C9A7EB"), info, "", fits)))
+	} else {
+		side = sPanel.Width(sideW - 2).Render(lipgloss.JoinVertical(lipgloss.Left, gradient("› crop", "#A6D8F0", "#C9A7EB"), thumb, "", info, "", fits))
+	}
+	title := opByID(opCrop).title(c.st.ascii, fmt.Sprintf("%d×%d source", c.st.media.Width(), c.st.media.Height()))
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sPanelActive.Render(main), " ", side)
+	if portrait {
+		body = lipgloss.JoinVertical(lipgloss.Left, sPanelActive.Render(main), side)
+	}
 	return lipgloss.NewStyle().Padding(0, 2).Render(lipgloss.JoinVertical(lipgloss.Left, title, "", body))
 }

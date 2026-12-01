@@ -23,6 +23,16 @@ type state struct {
 	ascii  bool // MOJI_ASCII=1: avoid emoji glyphs in the chrome
 }
 
+// bodyHeight is the height screens may use (window minus footer).
+func (st *state) bodyHeight() int { return st.height - 2 }
+
+// portrait reports whether the window is tall rather than wide (a vertical
+// monitor, or a narrow split). Cells are about 2:1, so a landscape window
+// has roughly twice as many columns as rows.
+func (st *state) portrait() bool {
+	return st.width < st.height*2
+}
+
 // screen is one full-window view. Screens return navigation via messages.
 type screen interface {
 	Init() tea.Cmd
@@ -34,10 +44,11 @@ type screen interface {
 
 // Navigation messages.
 type (
-	pushMsg  struct{ s screen }
-	popMsg   struct{}
-	homeMsg  struct{}
-	toastMsg struct {
+	pushMsg    struct{ s screen }
+	replaceMsg struct{ s screen }
+	popMsg     struct{}
+	homeMsg    struct{}
+	toastMsg   struct {
 		text string
 		bad  bool
 	}
@@ -49,10 +60,11 @@ type (
 	}
 )
 
-func push(s screen) tea.Cmd  { return func() tea.Msg { return pushMsg{s} } }
-func pop() tea.Msg           { return popMsg{} }
-func goHome() tea.Msg        { return homeMsg{} }
-func toast(t string) tea.Cmd { return func() tea.Msg { return toastMsg{text: t} } }
+func push(s screen) tea.Cmd    { return func() tea.Msg { return pushMsg{s} } }
+func replace(s screen) tea.Cmd { return func() tea.Msg { return replaceMsg{s} } }
+func pop() tea.Msg             { return popMsg{} }
+func goHome() tea.Msg          { return homeMsg{} }
+func toast(t string) tea.Cmd   { return func() tea.Msg { return toastMsg{text: t} } }
 func toastErr(t string) tea.Cmd {
 	return func() tea.Msg { return toastMsg{text: t, bad: true} }
 }
@@ -96,7 +108,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.st.width, a.st.height = msg.Width, msg.Height
 		a.ready = true
-		// let every screen on the stack know
 		var cmds []tea.Cmd
 		for i, s := range a.stack {
 			ns, cmd := s.Update(msg)
@@ -110,6 +121,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case pushMsg:
 		a.stack = append(a.stack, msg.s)
+		return a, msg.s.Init()
+	case replaceMsg:
+		a.stack[len(a.stack)-1] = msg.s
 		return a, msg.s.Init()
 	case popMsg:
 		if len(a.stack) > 1 {
@@ -155,7 +169,6 @@ func (a *App) View() string {
 	}
 	body := a.top().View()
 	footer := a.footer()
-	// body gets everything above the footer
 	bodyH := h - lipgloss.Height(footer)
 	body = lipgloss.NewStyle().Width(w).Height(bodyH).MaxHeight(bodyH).Render(body)
 	return lipgloss.JoinVertical(lipgloss.Left, body, footer)
@@ -178,9 +191,6 @@ func (a *App) footer() string {
 	}
 	return hr(w) + "\n" + left
 }
-
-// bodyHeight is the height screens may use (window minus footer).
-func (st *state) bodyHeight() int { return st.height - 2 }
 
 // Run starts the program.
 func Run(path string) error {

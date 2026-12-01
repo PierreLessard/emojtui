@@ -34,9 +34,11 @@ func (h *home) Hints() []keyHint {
 	return []keyHint{{"↑↓←→", "choose"}, {"⏎", "go"}, {"o", "open file"}, {"1-6", "jump"}, {"q", "quit"}}
 }
 
+// cols is 1 on tall landscape windows (a list of tools beside a big
+// workbench) and 2 otherwise.
 func (h *home) cols() int {
-	if h.st.width >= 118 {
-		return 3
+	if !h.st.portrait() && h.st.bodyHeight() >= 36 {
+		return 1
 	}
 	return 2
 }
@@ -84,36 +86,44 @@ func (h *home) Update(msg tea.Msg) (screen, tea.Cmd) {
 
 func (h *home) View() string {
 	w, hh := h.st.width, h.st.bodyHeight()
-	head := h.header(w)
-	// right-hand workbench panel
-	panelW := 0
-	if w >= 100 {
-		panelW = minI(44, w/3)
+	if h.st.portrait() {
+		// preview on top, tools below
+		benchH := hh * 45 / 100
+		if h.st.media == nil {
+			benchH = 7
+		}
+		bench := h.workbench(w-2, benchH)
+		head := h.header(w, true)
+		grid := h.grid(w - 2)
+		out := lipgloss.JoinVertical(lipgloss.Left, head, bench, grid)
+		return lipgloss.NewStyle().Padding(0, 1).Render(out)
 	}
-	gridW := w - panelW - 2
-	grid := h.grid(gridW)
-	body := grid
-	if panelW > 0 {
-		panel := h.workbench(panelW, lipgloss.Height(grid))
-		body = lipgloss.JoinHorizontal(lipgloss.Top, grid, " ", panel)
+	// landscape: tools on the left, the workbench is the hero on the right
+	leftW := minI(74, w*45/100)
+	if h.cols() == 1 {
+		leftW = minI(52, w*38/100)
 	}
-	out := lipgloss.JoinVertical(lipgloss.Left, head, body)
-	if lipgloss.Height(out) < hh {
-		out = lipgloss.PlaceVertical(hh, lipgloss.Top, out)
+	if leftW < 48 {
+		leftW = 48
 	}
-	return out
+	benchW := w - leftW - 3
+	head := h.header(leftW, false)
+	grid := h.grid(leftW)
+	left := lipgloss.JoinVertical(lipgloss.Left, head, grid)
+	// both columns get exactly the same height so the borders line up
+	benchH := lipgloss.Height(left)
+	bench := h.workbench(benchW, benchH)
+	left = lipgloss.NewStyle().Height(benchH).Render(left)
+	body := lipgloss.JoinHorizontal(lipgloss.Top, left, " ", bench)
+	return lipgloss.NewStyle().Padding(0, 1).Render(body)
 }
 
-func (h *home) header(w int) string {
-	left := lipgloss.JoinVertical(lipgloss.Left, banner(),
-		sMuted.Render("a mochi-soft workbench for slack emoji ")+sDim.Render("· "+Version))
-	fileLine := sDim.Render("no file loaded — press ") + sAccent.Render("o") + sDim.Render(" or pick a tool")
-	if h.st.media != nil {
-		m := h.st.media
-		fileLine = sChip.Render(filepath.Base(m.Path)) + " " + sMuted.Render(mediaSummary(m))
+func (h *home) header(w int, compact bool) string {
+	tag := sMuted.Render("a mochi-soft workbench for slack emoji ") + sDim.Render("· "+Version)
+	if compact {
+		return lipgloss.JoinVertical(lipgloss.Left, gradient("moji", "#F4A6C6", "#C9A7EB", "#A8D5A2")+"  "+tag, "")
 	}
-	right := lipgloss.NewStyle().Width(w - lipgloss.Width(left) - 5).Align(lipgloss.Right).Render(fileLine)
-	return lipgloss.NewStyle().Padding(1, 1, 1, 2).Render(lipgloss.JoinHorizontal(lipgloss.Bottom, left, "  ", right))
+	return lipgloss.NewStyle().Padding(0, 0, 1, 1).Render(lipgloss.JoinVertical(lipgloss.Left, banner(), tag))
 }
 
 func mediaSummary(m *ops.Media) string {
@@ -129,20 +139,22 @@ func mediaSummary(m *ops.Media) string {
 
 func (h *home) grid(width int) string {
 	cols := h.cols()
-	cardW := (width-2)/cols - 1
-	if cardW < 24 {
-		cardW = 24
-	}
+	gap := 1
+	cardW := (width - gap*(cols-1)) / cols
 	var rows []string
-	for r := 0; r*cols < len(opDefs); r++ {
+	nrows := (len(opDefs) + cols - 1) / cols
+	for r := 0; r < nrows; r++ {
 		var cards []string
 		for c := 0; c < cols && r*cols+c < len(opDefs); c++ {
 			i := r*cols + c
+			if c > 0 {
+				cards = append(cards, strings.Repeat(" ", gap))
+			}
 			cards = append(cards, h.card(opDefs[i], i == h.sel, cardW))
 		}
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cards...))
 	}
-	return lipgloss.NewStyle().PaddingLeft(2).Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 
 func (h *home) card(o opDef, selected bool, width int) string {
@@ -152,8 +164,7 @@ func (h *home) card(o opDef, selected bool, width int) string {
 	if selected {
 		title = lipgloss.NewStyle().Foreground(cInk).Background(o.color).Bold(true).Padding(0, 1).Render(o.name)
 	}
-	icon := o.badge(h.st.ascii)
-	head := icon + "  " + title
+	head := o.badge(h.st.ascii) + " " + title
 	gap := inner - lipgloss.Width(head) - lipgloss.Width(num)
 	if gap > 0 {
 		head += strings.Repeat(" ", gap) + num
@@ -167,47 +178,46 @@ func (h *home) card(o opDef, selected bool, width int) string {
 		blurbStyle = blurbStyle.Foreground(cDim)
 		text = "Needs an animated GIF. " + text
 	}
-	blurb := blurbStyle.Render(text)
-	body := lipgloss.JoinVertical(lipgloss.Left, head, blurb)
-	style := sPanel.Width(inner+2).Margin(0, 1, 1, 0)
+	body := lipgloss.JoinVertical(lipgloss.Left, head, blurbStyle.Render(text))
+	style := sPanel.Width(inner + 2)
 	if selected {
 		style = style.BorderForeground(o.color)
 	}
 	return style.Render(body)
 }
 
+// workbench renders the loaded file as large as the panel allows.
 func (h *home) workbench(width, height int) string {
 	inner := width - 4
+	bodyH := height - 2
 	var body string
 	if h.st.media == nil {
 		msg := lipgloss.JoinVertical(lipgloss.Center,
 			gradient("( ˶ᵔ ᵕ ᵔ˶ )", "#F4A6C6", "#C9A7EB"),
 			"",
 			sMuted.Render("Nothing loaded yet."),
-			sDim.Render("Pick a tool and you'll be asked"),
-			sDim.Render("for a file, or press o to browse."),
-			"",
-			sDim.Render("Tip: moji <file> opens it directly."),
+			sDim.Render("Press o to browse, or pick a tool"),
+			sDim.Render("and you'll be asked for a file."),
 		)
-		body = lipgloss.Place(inner, height-3, lipgloss.Center, lipgloss.Center, msg)
+		body = lipgloss.Place(inner, bodyH, lipgloss.Center, lipgloss.Center, msg)
 	} else {
 		m := h.st.media
-		previewRows := height - 7
-		if previewRows < 4 {
-			previewRows = 4
+		name := sChip.Render(filepath.Base(m.Path))
+		info := sMuted.Render(mediaSummary(m))
+		verdict := lipgloss.NewStyle().Width(inner).Render(slackVerdictLine(m))
+		footer := lipgloss.JoinVertical(lipgloss.Left, name+" "+info, verdict)
+		if lipgloss.Width(name+" "+info) > inner {
+			footer = lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Width(inner).Render(name), lipgloss.NewStyle().Foreground(cMuted).Width(inner).Render(mediaSummary(m)), verdict)
 		}
-		h.prev.resize(inner, previewRows)
-		img := lipgloss.Place(inner, previewRows, lipgloss.Center, lipgloss.Center, h.prev.view())
-		verdict := slackVerdictLine(m)
-		info := kv([][2]string{
-			{"size", fmt.Sprintf("%d×%d px", m.Width(), m.Height())},
-			{"file", ops.HumanBytes(m.Size) + " " + strings.ToUpper(m.Format)},
-			{"frames", frameInfo(m)},
-		})
-		body = lipgloss.JoinVertical(lipgloss.Left, img, "", info, verdict)
+		rows := bodyH - lipgloss.Height(footer) - 1
+		if rows < 2 {
+			rows = 2
+		}
+		h.prev.resize(inner, rows)
+		img := lipgloss.Place(inner, rows, lipgloss.Center, lipgloss.Center, h.prev.view())
+		body = lipgloss.JoinVertical(lipgloss.Left, img, "", footer)
 	}
-	title := sAccent.Render("workbench")
-	return sPanel.Width(inner + 2).Render(lipgloss.JoinVertical(lipgloss.Left, title, body))
+	return sPanel.Width(inner + 2).Height(bodyH).Render(body)
 }
 
 func frameInfo(m *ops.Media) string {
