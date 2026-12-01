@@ -1,0 +1,9 @@
+[tools]
+go = "1.27"
+
+[tasks.build]
+run = "go build -o bin/moji ."
+[tasks.test]
+run = "go test ./..."
+[tasks.run]
+run = "go run ."
