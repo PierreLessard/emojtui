@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PierreLessard/moji/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
 // Checker colours (dark grey pair that reads as "transparent").
 var (
-	CheckA = color.NRGBA{0x2A, 0x2C, 0x3A, 255}
-	CheckB = color.NRGBA{0x3A, 0x3D, 0x4E, 255}
+	CheckA = color.NRGBA{0x2C, 0x27, 0x34, 255}
+	CheckB = color.NRGBA{0x3C, 0x36, 0x46, 255}
 )
 
 // FitScale returns the pixel size that fits an image of w×h into a box of

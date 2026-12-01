@@ -8,8 +8,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji/internal/ops"
-	"github.com/PierreLessard/moji/internal/preview"
+	"github.com/PierreLessard/moji-private/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/preview"
 )
 
 // cropper is the interactive crop screen.
@@ -205,7 +205,7 @@ func (c *cropper) View() string {
 	copy(img.Pix, base.Pix)
 	pr := preview.ScaleRect(c.rect, scale)
 	preview.Dim(img, pr)
-	preview.Outline(img, pr, color.NRGBA{0xFF, 0x6A, 0xC1, 255})
+	preview.Outline(img, pr, color.NRGBA{0xF4, 0xA6, 0xC6, 255})
 	main := lipgloss.Place(mainW, rows, lipgloss.Center, lipgloss.Center, preview.Blocks(img, true))
 
 	// side panel: numbers + a small preview of the crop

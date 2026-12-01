@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/PierreLessard/moji/internal/ui"
+	"github.com/PierreLessard/moji-private/internal/ui"
 )
 
 var version = "dev"
@@ -38,7 +38,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Print(`moji — slack emoji workbench
+	fmt.Print(`moji — a mochi-soft workbench for slack emoji
 
 usage:
   moji            open the workbench

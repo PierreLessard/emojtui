@@ -12,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
 type entry struct {

@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/PierreLessard/moji/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
 func main() {

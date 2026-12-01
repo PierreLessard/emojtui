@@ -10,8 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji/internal/ops"
-	"github.com/PierreLessard/moji/internal/preview"
+	"github.com/PierreLessard/moji-private/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/preview"
 )
 
 // bgTuner is the live background-removal screen.

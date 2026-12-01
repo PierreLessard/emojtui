@@ -9,21 +9,21 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Palette: Slack's four brand colours as accents on a violet/pink core.
+// Palette: mochi. Sakura, ube, matcha, kinako and azuki on a dark ink plate.
 var (
-	cPink   = lipgloss.Color("#FF6AC1")
-	cViolet = lipgloss.Color("#B48CFF")
-	cCyan   = lipgloss.Color("#5FD7FF")
-	cGreen  = lipgloss.Color("#2EB67D")
-	cYellow = lipgloss.Color("#ECB22E")
-	cRed    = lipgloss.Color("#E01E5A")
-	cBlue   = lipgloss.Color("#36C5F0")
-	cText   = lipgloss.Color("#E8E8F0")
-	cMuted  = lipgloss.Color("#9A9EB5")
-	cDim    = lipgloss.Color("#5C6180")
-	cBorder = lipgloss.Color("#3C415C")
-	cInk    = lipgloss.Color("#15161F")
-	cPanel  = lipgloss.Color("#1B1D2A")
+	cPink   = lipgloss.Color("#F4A6C6")
+	cViolet = lipgloss.Color("#C9A7EB")
+	cCyan   = lipgloss.Color("#A6D8F0")
+	cGreen  = lipgloss.Color("#A8D5A2")
+	cYellow = lipgloss.Color("#F2DDA4")
+	cRed    = lipgloss.Color("#E07A8A")
+	cBlue   = lipgloss.Color("#9CC7E8")
+	cText   = lipgloss.Color("#F3EEF4")
+	cMuted  = lipgloss.Color("#ABA3B6")
+	cDim    = lipgloss.Color("#6F6880")
+	cBorder = lipgloss.Color("#4A4360")
+	cInk    = lipgloss.Color("#1E1A25")
+	cPanel  = lipgloss.Color("#2A2433")
 )
 
 var (
@@ -124,7 +124,7 @@ var bannerLines = []string{
 }
 
 func banner() string {
-	return gradientLines(bannerLines, "#FF6AC1", "#B48CFF", "#5FD7FF")
+	return gradientLines(bannerLines, "#F4A6C6", "#C9A7EB", "#A8D5A2")
 }
 
 // swatch renders a colour as a small coloured block.

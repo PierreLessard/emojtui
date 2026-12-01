@@ -9,7 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
 // result shows before/after and the Slack verdict.

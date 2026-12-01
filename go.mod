@@ -1,4 +1,4 @@
-module github.com/PierreLessard/moji
+module github.com/PierreLessard/moji-private
 
 go 1.27
 

@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
 type home struct {
@@ -106,7 +106,7 @@ func (h *home) View() string {
 
 func (h *home) header(w int) string {
 	left := lipgloss.JoinVertical(lipgloss.Left, banner(),
-		sMuted.Render("slack emoji workbench ")+sDim.Render("· "+Version))
+		sMuted.Render("a mochi-soft workbench for slack emoji ")+sDim.Render("· "+Version))
 	fileLine := sDim.Render("no file loaded — press ") + sAccent.Render("o") + sDim.Render(" or pick a tool")
 	if h.st.media != nil {
 		m := h.st.media
@@ -181,7 +181,7 @@ func (h *home) workbench(width, height int) string {
 	var body string
 	if h.st.media == nil {
 		msg := lipgloss.JoinVertical(lipgloss.Center,
-			gradient("◜ ◝", "#B48CFF", "#5FD7FF"),
+			gradient("( ˶ᵔ ᵕ ᵔ˶ )", "#F4A6C6", "#C9A7EB"),
 			"",
 			sMuted.Render("Nothing loaded yet."),
 			sDim.Render("Pick a tool and you'll be asked"),

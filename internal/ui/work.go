@@ -9,7 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji/internal/ops"
+	"github.com/PierreLessard/moji-private/internal/ops"
 )
 
 // tileOut is one saved mega-emoji tile.
@@ -182,11 +182,11 @@ func budgetGauge(cur, budget int64, width int) string {
 		frac = 1
 	}
 	filled := int(frac * float64(width))
-	col := "#2EB67D"
+	col := "#A8D5A2"
 	if over {
-		col = "#E01E5A"
+		col = "#E07A8A"
 	} else if frac > 0.85 {
-		col = "#ECB22E"
+		col = "#F2DDA4"
 	}
 	bar := lipgloss.NewStyle().Foreground(lipgloss.Color(col)).Render(strings.Repeat("█", filled)) +
 		sDim.Render(strings.Repeat("░", width-filled))

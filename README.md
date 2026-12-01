@@ -1,4 +1,4 @@
-# moji
+# moji 🍡
 
 A terminal workbench for Slack custom emoji, built with
 [Bubble Tea](https://github.com/charmbracelet/bubbletea),
@@ -10,6 +10,8 @@ colour, animated GIFs play), every tool shows a before/after, and every
 result is checked against Slack's limits: **128 KB** and **128 × 128 px**.
 
 ```
+go install github.com/PierreLessard/moji-private/cmd/moji@latest   # GOPRIVATE=github.com/PierreLessard/*
+
 moji              # open the workbench
 moji party.gif    # open with a file loaded
 ```
@@ -42,7 +44,7 @@ Set `MOJI_ASCII=1` if your terminal does not render emoji at a stable width.
 ## Layout
 
 ```
-main.go              entry point
+cmd/moji/main.go     entry point
 internal/ops         pure image operations (load, encode, quantize, compress, crop, split, overlay, remove-bg)
 internal/preview     terminal half-block renderer
 internal/ui          Bubble Tea screens: home, browser, forms, cropper, placer, bg tuner, work, result
