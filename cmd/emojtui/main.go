@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/PierreLessard/emojtui-private/internal/ui"
+	"github.com/PierreLessard/emojtui/internal/ui"
 )
 
 var version = "dev"

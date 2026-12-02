@@ -8,8 +8,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/emojtui-private/internal/ops"
-	"github.com/PierreLessard/emojtui-private/internal/preview"
+	"github.com/PierreLessard/emojtui/internal/ops"
+	"github.com/PierreLessard/emojtui/internal/preview"
 )
 
 // cropper is the interactive crop screen.

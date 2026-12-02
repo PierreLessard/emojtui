@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/emojtui-private/internal/ops"
+	"github.com/PierreLessard/emojtui/internal/ops"
 )
 
 // result shows before/after, the Slack verdict, and saves on request.

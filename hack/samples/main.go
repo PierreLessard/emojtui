@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/PierreLessard/emojtui-private/internal/ops"
+	"github.com/PierreLessard/emojtui/internal/ops"
 )
 
 func main() {

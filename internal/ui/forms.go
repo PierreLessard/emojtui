@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/emojtui-private/internal/ops"
+	"github.com/PierreLessard/emojtui/internal/ops"
 )
 
 // formScreen hosts a huh form with the live preview beside (or above) it.

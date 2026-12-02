@@ -4,7 +4,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/emojtui-private/internal/ops"
+	"github.com/PierreLessard/emojtui/internal/ops"
 )
 
 type opID int
