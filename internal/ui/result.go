@@ -115,7 +115,11 @@ func (r *result) adoptOutput(then opID) tea.Cmd {
 		if err != nil {
 			return toastMsg{text: err.Error(), bad: true}
 		}
-		return mediaLoadedMsg{media: m, then: then}
+		var unsaved *ops.Encoded
+		if !res.saved && len(res.tiles) == 0 {
+			unsaved = res.encoded
+		}
+		return mediaLoadedMsg{media: m, then: then, unsaved: unsaved}
 	}
 }
 

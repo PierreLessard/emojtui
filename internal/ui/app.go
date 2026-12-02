@@ -18,8 +18,9 @@ var Version = "dev"
 
 // state is shared by every screen.
 type state struct {
-	media  *ops.Media
-	width  int
+	media   *ops.Media
+	unsaved *ops.Encoded // the loaded media's bytes if it only exists in memory (see home's s key)
+	width   int
 	height int
 	ascii  bool // MOJI_ASCII=1: avoid emoji glyphs in the chrome
 }
@@ -56,8 +57,9 @@ type (
 	toastClearMsg struct{ id int }
 	// mediaLoadedMsg replaces the working file; `then` is run afterwards.
 	mediaLoadedMsg struct {
-		media *ops.Media
-		then  opID
+		media   *ops.Media
+		then    opID
+		unsaved *ops.Encoded // set when media came from a tool's output that was never written to disk
 	}
 )
 
@@ -146,6 +148,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case mediaLoadedMsg:
 		a.st.media = msg.media
+		a.st.unsaved = msg.unsaved
 		a.stack = a.stack[:1]
 		cmds := []tea.Cmd{a.top().Init()}
 		if msg.then != opNone {

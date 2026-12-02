@@ -31,7 +31,11 @@ func (h *home) Init() tea.Cmd {
 }
 
 func (h *home) Hints() []keyHint {
-	return []keyHint{{"↑↓←→", "choose"}, {"⏎", "go"}, {"o", "open file"}, {"1-6", "jump"}, {"q", "quit"}}
+	hints := []keyHint{{"↑↓←→", "choose"}, {"⏎", "go"}, {"o", "open file"}}
+	if h.st.unsaved != nil {
+		hints = append(hints, keyHint{"s", "save"})
+	}
+	return append(hints, keyHint{"1-6", "jump"}, keyHint{"q", "quit"})
 }
 
 // cols is 1 on tall landscape windows (a list of tools beside a big
@@ -77,6 +81,15 @@ func (h *home) Update(msg tea.Msg) (screen, tea.Cmd) {
 		return h, startOp(h.st, opDefs[h.sel].id)
 	case "o":
 		return h, startOp(h.st, opOpen)
+	case "s":
+		if h.st.unsaved == nil {
+			return h, nil
+		}
+		if err := ops.WriteFile(h.st.media.Path, h.st.unsaved.Data); err != nil {
+			return h, toastErr(err.Error())
+		}
+		h.st.unsaved = nil
+		return h, toast("saved " + shortenPath(h.st.media.Path, 60))
 	case "1", "2", "3", "4", "5", "6":
 		h.sel = int(k.String()[0] - '1')
 		return h, startOp(h.st, opDefs[h.sel].id)
@@ -222,6 +235,11 @@ func (h *home) workbench(width, height int) string {
 		footer := lipgloss.JoinVertical(lipgloss.Left, name+" "+info, verdict)
 		if lipgloss.Width(name+" "+info) > inner {
 			footer = lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Width(inner).Render(name), lipgloss.NewStyle().Foreground(cMuted).Width(inner).Render(mediaSummary(m)), verdict)
+		}
+		if h.st.unsaved != nil {
+			// brought in from a tool's result without saving: offer it here
+			unsaved := lipgloss.NewStyle().Width(inner).Render(sBadgeWarn.Render("NOT SAVED") + " " + sMuted.Render("only in memory · ") + sKey.Render("s") + sMuted.Render(" saves it to ") + sText.Render(shortenPath(m.Path, inner-40)))
+			footer = lipgloss.JoinVertical(lipgloss.Left, footer, unsaved)
 		}
 		rows := bodyH - lipgloss.Height(footer) - 1
 		if rows < 2 {
