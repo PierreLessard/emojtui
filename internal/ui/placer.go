@@ -21,6 +21,7 @@ import (
 // frame being viewed, so the flow is just move · next · move · next.
 type placer struct {
 	st      *state
+	base    *ops.Media // the timeline being drawn on (a still becomes a GIF under an animated overlay)
 	over    *ops.Media
 	o       ops.OverlayOptions
 	frame   int
@@ -32,14 +33,14 @@ type placer struct {
 type placerTickMsg struct{ id int }
 
 func newPlacer(st *state, over *ops.Media, o ops.OverlayOptions) *placer {
-	return &placer{st: st, over: over, o: o, frame: o.FrameFrom, step: 4}
+	return &placer{st: st, base: ops.OverlayTimeline(st.media, over, o.Animate), over: over, o: o, frame: o.FrameFrom, step: 4}
 }
 
 func (p *placer) Title() string { return "overlay" }
 func (p *placer) Init() tea.Cmd { return nil }
 func (p *placer) Hints() []keyHint {
 	h := []keyHint{{"←↑↓→", "move"}, {"+/-", "scale"}, {"o", "opacity"}, {"c", "centre"}, {"[ ]", "step"}}
-	if p.st.media.Animated() {
+	if p.base.Animated() {
 		h = append(h, keyHint{", .", "frame"}, keyHint{"space", "play"}, keyHint{"k", "keyframe"})
 		if p.tracking() {
 			h = append(h, keyHint{"x", "drop key"})
@@ -51,8 +52,8 @@ func (p *placer) Hints() []keyHint {
 func (p *placer) tracking() bool { return len(p.o.Keys) > 0 }
 
 func (p *placer) lastFrame() int {
-	if p.o.FrameTo < 0 || p.o.FrameTo >= len(p.st.media.Frames) {
-		return len(p.st.media.Frames) - 1
+	if p.o.FrameTo < 0 || p.o.FrameTo >= len(p.base.Frames) {
+		return len(p.base.Frames) - 1
 	}
 	return p.o.FrameTo
 }
@@ -72,8 +73,8 @@ func (p *placer) setPose(ps ops.Pose) {
 
 func (p *placer) tick() tea.Cmd {
 	d := 10
-	if p.frame < len(p.st.media.Delays) {
-		d = p.st.media.Delays[p.frame]
+	if p.frame < len(p.base.Delays) {
+		d = p.base.Delays[p.frame]
 	}
 	if d < 2 {
 		d = 2
@@ -87,7 +88,7 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if !p.playing || t.id != p.tickID {
 			return p, nil
 		}
-		p.frame = (p.frame + 1) % len(p.st.media.Frames)
+		p.frame = (p.frame + 1) % len(p.base.Frames)
 		return p, p.tick()
 	}
 	k, ok := msg.(tea.KeyMsg)
@@ -132,7 +133,7 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 	case "c":
 		w, h := ops.OverlaySize(p.over, ps.ScalePct)
-		ps.X, ps.Y = (p.st.media.Width()-w)/2, (p.st.media.Height()-h)/2
+		ps.X, ps.Y = (p.base.Width()-w)/2, (p.base.Height()-h)/2
 		p.setPose(ps)
 	case "[":
 		if p.step > 1 {
@@ -149,11 +150,11 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 	case ".":
 		p.playing = false
-		if p.frame < len(p.st.media.Frames)-1 {
+		if p.frame < len(p.base.Frames)-1 {
 			p.frame++
 		}
 	case " ":
-		if !p.st.media.Animated() {
+		if !p.base.Animated() {
 			return p, nil
 		}
 		p.playing = !p.playing
@@ -188,7 +189,7 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 
 // keyframe pins the current pose to the frame being viewed.
 func (p *placer) keyframe() tea.Cmd {
-	if !p.st.media.Animated() {
+	if !p.base.Animated() {
 		return toast("keyframes need an animated base")
 	}
 	ps := p.pose()
@@ -227,7 +228,7 @@ func (p *placer) apply() tea.Cmd {
 // timeline draws the frames as a strip: keys as ◆, the viewed frame as ●,
 // frames outside the affected range dimmed.
 func (p *placer) timeline(width int) string {
-	n := len(p.st.media.Frames)
+	n := len(p.base.Frames)
 	if n < 2 || width < 8 {
 		return ""
 	}
@@ -267,7 +268,7 @@ func (p *placer) View() string {
 	if rows < 4 {
 		rows = 4
 	}
-	base := p.st.media.Frames[p.frame]
+	base := p.base.Frames[p.frame]
 	inRange := p.frame >= p.o.FrameFrom && p.frame <= p.lastFrame()
 	ps := p.pose()
 	var img *image.NRGBA
@@ -285,10 +286,10 @@ func (p *placer) View() string {
 	main := lipgloss.Place(mainW, rows, lipgloss.Center, lipgloss.Center, preview.Render(img, mainW, rows, true))
 
 	ow, oh := ops.OverlaySize(p.over, ps.ScalePct)
-	animated := p.st.media.Animated()
+	animated := p.base.Animated()
 	frameLine := "still"
 	if animated {
-		frameLine = fmt.Sprintf("%d / %d", p.frame+1, len(p.st.media.Frames))
+		frameLine = fmt.Sprintf("%d / %d", p.frame+1, len(p.base.Frames))
 		if p.playing {
 			frameLine += " " + sPink.Render("▶")
 		}
@@ -297,7 +298,7 @@ func (p *placer) View() string {
 		}
 	}
 	rangeLine := "all"
-	if p.o.FrameFrom != 0 || p.lastFrame() != len(p.st.media.Frames)-1 {
+	if p.o.FrameFrom != 0 || p.lastFrame() != len(p.base.Frames)-1 {
 		rangeLine = fmt.Sprintf("%d – %d", p.o.FrameFrom+1, p.lastFrame()+1)
 	}
 	thumbRows := minI(8, rows/3)

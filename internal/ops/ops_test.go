@@ -253,3 +253,25 @@ func TestGIFTransparentMotionRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayAnimatedOnStill(t *testing.T) {
+	still := &Media{Format: "png", Frames: []*image.NRGBA{image.NewNRGBA(image.Rect(0, 0, 10, 10))}, Delays: []int{0}}
+	over := &Media{Format: "gif", Loop: 0}
+	for i := 0; i < 4; i++ {
+		f := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+		f.SetNRGBA(i%2, i/2, color.NRGBA{255, 0, 0, 255})
+		over.Frames = append(over.Frames, f)
+		over.Delays = append(over.Delays, 7)
+	}
+	out := Overlay(still, over, OverlayOptions{X: 3, Y: 3, ScalePct: 100, Opacity: 100, FrameTo: -1, Animate: true})
+	if len(out.Frames) != 4 || !out.Animated() || out.Delays[2] != 7 {
+		t.Fatalf("expected a 4-frame gif, got %d frames", len(out.Frames))
+	}
+	if out.Frames[0].NRGBAAt(3, 3).A != 255 || out.Frames[3].NRGBAAt(4, 4).A != 255 || out.Frames[3].NRGBAAt(3, 3).A != 0 {
+		t.Fatal("overlay frames not cycled onto the still")
+	}
+	// Without animate the still stays a still.
+	if o2 := Overlay(still, over, OverlayOptions{ScalePct: 100, Opacity: 100, FrameTo: -1}); len(o2.Frames) != 1 {
+		t.Fatal("still should stay still without animate")
+	}
+}

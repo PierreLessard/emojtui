@@ -103,6 +103,26 @@ func OverlaySize(over *Media, scalePct int) (int, int) {
 	return maxInt(1, over.Width()*scalePct/100), maxInt(1, over.Height()*scalePct/100)
 }
 
+// OverlayTimeline returns the base the overlay is drawn on. Usually that is
+// base itself, but an animated overlay on a still turns the still into a GIF
+// that plays the overlay: the single frame is repeated once per overlay
+// frame with the overlay's timing.
+func OverlayTimeline(base, over *Media, animate bool) *Media {
+	if !animate || base.Animated() || !over.Animated() {
+		return base
+	}
+	out := &Media{Path: base.Path, Format: "gif", Loop: over.Loop, Size: base.Size}
+	for i := range over.Frames {
+		out.Frames = append(out.Frames, base.Frames[0])
+		d := 10
+		if i < len(over.Delays) {
+			d = over.Delays[i]
+		}
+		out.Delays = append(out.Delays, d)
+	}
+	return out
+}
+
 // Overlay composites over onto base for the chosen frame range.
 func Overlay(base, over *Media, o OverlayOptions) *Media {
 	if o.ScalePct <= 0 {
@@ -111,6 +131,7 @@ func Overlay(base, over *Media, o OverlayOptions) *Media {
 	if o.Opacity <= 0 {
 		o.Opacity = 100
 	}
+	base = OverlayTimeline(base, over, o.Animate)
 	from, to := o.FrameFrom, o.FrameTo
 	if to < 0 || to >= len(base.Frames) {
 		to = len(base.Frames) - 1
