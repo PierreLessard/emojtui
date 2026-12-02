@@ -170,6 +170,7 @@ func (b *browser) applyFilter() {
 		for _, h := range hits {
 			b.entries = append(b.entries, h.e)
 		}
+		b.cur = 0 // the best match is what you want to see
 	}
 	if b.cur >= len(b.entries) {
 		b.cur = maxI(0, len(b.entries)-1)
@@ -261,7 +262,11 @@ func (b *browser) Update(msg tea.Msg) (screen, tea.Cmd) {
 		return b, b.loadPreview(m.seq, e.path)
 	case browsePreviewMsg:
 		if m.seq != b.seq {
-			return b, nil
+			// Stale, unless it happens to be the file now under the cursor:
+			// then it is exactly what we were about to load anyway.
+			if e := b.selected(); e == nil || e.path != m.path {
+				return b, nil
+			}
 		}
 		b.loading = false
 		b.ppath = m.path

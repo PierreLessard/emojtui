@@ -22,6 +22,7 @@ type previewer struct {
 	cols    int
 	rows    int
 	cache   map[int]string // rendered frames at current size
+	gen     int            // preview.Gen() the cache was built for
 }
 
 type frameTickMsg struct{ id int }
@@ -83,6 +84,10 @@ func (p *previewer) resize(cols, rows int) {
 func (p *previewer) view() string {
 	if p.media == nil || p.cols < 1 || p.rows < 1 {
 		return ""
+	}
+	if g := preview.Gen(); g != p.gen {
+		p.gen = g
+		p.cache = map[int]string{}
 	}
 	if s, ok := p.cache[p.frame]; ok {
 		return s

@@ -1,6 +1,9 @@
 package ops
 
-import "image"
+import (
+	"image"
+	"sort"
+)
 
 // OverlayOptions place an overlay on top of a base.
 type OverlayOptions struct {
@@ -10,6 +13,86 @@ type OverlayOptions struct {
 	FrameFrom int  // first base frame to affect (0-based)
 	FrameTo   int  // last base frame to affect (inclusive); -1 = last
 	Animate   bool // if the overlay is animated, cycle its frames
+
+	// Keys, when set, make the overlay move: each keyframe pins a position
+	// and scale to a base frame and the frames in between are interpolated
+	// linearly. Before the first key the first key's pose is used, after the
+	// last key the last one's. X/Y/ScalePct above are ignored when Keys is
+	// non-empty.
+	Keys []Keyframe
+}
+
+// Keyframe pins the overlay's pose at one base frame.
+type Keyframe struct {
+	Frame    int
+	X, Y     int
+	ScalePct int
+}
+
+// Pose is where and how big the overlay is on one frame.
+type Pose struct {
+	X, Y     int
+	ScalePct int
+}
+
+// SetKey adds or replaces the keyframe for frame, keeping Keys sorted.
+func (o *OverlayOptions) SetKey(k Keyframe) {
+	for i := range o.Keys {
+		if o.Keys[i].Frame == k.Frame {
+			o.Keys[i] = k
+			return
+		}
+	}
+	o.Keys = append(o.Keys, k)
+	sort.Slice(o.Keys, func(i, j int) bool { return o.Keys[i].Frame < o.Keys[j].Frame })
+}
+
+// DropKey removes the keyframe for frame, if any.
+func (o *OverlayOptions) DropKey(frame int) {
+	for i := range o.Keys {
+		if o.Keys[i].Frame == frame {
+			o.Keys = append(o.Keys[:i:i], o.Keys[i+1:]...)
+			return
+		}
+	}
+}
+
+// KeyAt returns the keyframe pinned to frame, if there is one.
+func (o OverlayOptions) KeyAt(frame int) (Keyframe, bool) {
+	for _, k := range o.Keys {
+		if k.Frame == frame {
+			return k, true
+		}
+	}
+	return Keyframe{}, false
+}
+
+// PoseAt returns the overlay's pose on a given base frame.
+func (o OverlayOptions) PoseAt(frame int) Pose {
+	if len(o.Keys) == 0 {
+		return Pose{o.X, o.Y, o.ScalePct}
+	}
+	ks := o.Keys
+	if frame <= ks[0].Frame {
+		return Pose{ks[0].X, ks[0].Y, ks[0].ScalePct}
+	}
+	last := ks[len(ks)-1]
+	if frame >= last.Frame {
+		return Pose{last.X, last.Y, last.ScalePct}
+	}
+	i := sort.Search(len(ks), func(i int) bool { return ks[i].Frame > frame }) // first key after frame
+	a, b := ks[i-1], ks[i]
+	t := float64(frame-a.Frame) / float64(b.Frame-a.Frame)
+	lerp := func(x, y int) int { return int(float64(x) + (float64(y)-float64(x))*t + 0.5) }
+	return Pose{lerp(a.X, b.X), lerp(a.Y, b.Y), lerp(a.ScalePct, b.ScalePct)}
+}
+
+// at returns a copy of o with X/Y/ScalePct resolved for frame.
+func (o OverlayOptions) at(frame int) OverlayOptions {
+	p := o.PoseAt(frame)
+	o.X, o.Y, o.ScalePct = p.X, p.Y, p.ScalePct
+	o.Keys = nil
+	return o
 }
 
 // OverlaySize returns the overlay's size after scaling.
@@ -28,27 +111,35 @@ func Overlay(base, over *Media, o OverlayOptions) *Media {
 	if o.Opacity <= 0 {
 		o.Opacity = 100
 	}
-	w, h := OverlaySize(over, o.ScalePct)
-	scaled := Resize(over, w, h)
 	from, to := o.FrameFrom, o.FrameTo
 	if to < 0 || to >= len(base.Frames) {
 		to = len(base.Frames) - 1
 	}
 	from = clamp(from, 0, to)
 
+	// Resize once per distinct scale (the common case is a single scale).
+	scaledAt := map[int]*Media{}
 	out := base.Clone()
 	for i := from; i <= to; i++ {
+		f := o.at(i)
+		scaled, ok := scaledAt[f.ScalePct]
+		if !ok {
+			w, h := OverlaySize(over, f.ScalePct)
+			scaled = Resize(over, w, h)
+			scaledAt[f.ScalePct] = scaled
+		}
 		src := scaled.First()
 		if o.Animate && scaled.Animated() {
 			src = scaled.Frames[(i-from)%len(scaled.Frames)]
 		}
-		composite(out.Frames[i], src, image.Pt(o.X, o.Y), o.Opacity)
+		composite(out.Frames[i], src, image.Pt(f.X, f.Y), o.Opacity)
 	}
 	return out
 }
 
 // Stamp composites a single overlay frame onto one base frame, returning a
-// new image. Used for live previews.
+// new image. Used for live previews. Keyframes are ignored; use PoseAt to
+// resolve them first.
 func Stamp(base *image.NRGBA, over *Media, overFrame int, o OverlayOptions) *image.NRGBA {
 	if o.ScalePct <= 0 {
 		o.ScalePct = 100

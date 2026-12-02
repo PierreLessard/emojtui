@@ -29,6 +29,7 @@ var (
 	kittyIDs     = map[*image.NRGBA]int{}
 	kittyNext    = 1
 	kittyPending strings.Builder // escape sequences waiting for the next frame
+	kittyGen     int             // bumped whenever the terminal-side cache is wiped
 	kittyLimit   = 400           // images kept before the cache is flushed
 )
 
@@ -120,6 +121,7 @@ func kittyUpload(img *image.NRGBA, cols, rows int) int {
 	if len(kittyIDs) >= kittyLimit {
 		kittyWrite("\x1b_Ga=d,d=A,q=2\x1b\\")
 		kittyIDs = map[*image.NRGBA]int{}
+		kittyGen++
 	}
 	id := kittyNext
 	kittyNext++
@@ -196,6 +198,15 @@ func withChecker(img *image.NRGBA) *image.NRGBA {
 		}
 	}
 	return out
+}
+
+// Gen identifies the current set of images the terminal holds. Anything that
+// caches rendered cells must drop its cache when Gen changes, because the
+// placeholders it holds point at images that no longer exist.
+func Gen() int {
+	kittyMu.Lock()
+	defer kittyMu.Unlock()
+	return kittyGen
 }
 
 // KittyCellsForTest exposes the placeholder renderer to tests.

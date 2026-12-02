@@ -164,3 +164,51 @@ func TestOutputPath(t *testing.T) {
 		t.Error(p)
 	}
 }
+
+func TestOverlayKeyframes(t *testing.T) {
+	var o OverlayOptions
+	o.SetKey(Keyframe{Frame: 10, X: 100, Y: 0, ScalePct: 200})
+	o.SetKey(Keyframe{Frame: 0, X: 0, Y: 0, ScalePct: 100})
+	if o.Keys[0].Frame != 0 || o.Keys[1].Frame != 10 {
+		t.Fatalf("keys not sorted: %+v", o.Keys)
+	}
+	if p := o.PoseAt(5); p.X != 50 || p.ScalePct != 150 {
+		t.Fatalf("midpoint = %+v", p)
+	}
+	if p := o.PoseAt(-3); p.X != 0 {
+		t.Fatalf("before first = %+v", p)
+	}
+	if p := o.PoseAt(99); p.X != 100 || p.ScalePct != 200 {
+		t.Fatalf("after last = %+v", p)
+	}
+	o.SetKey(Keyframe{Frame: 10, X: 40, Y: 40, ScalePct: 100}) // replace
+	if len(o.Keys) != 2 || o.Keys[1].X != 40 {
+		t.Fatalf("replace failed: %+v", o.Keys)
+	}
+	o.DropKey(10)
+	if len(o.Keys) != 1 || o.PoseAt(7).X != 0 {
+		t.Fatalf("drop failed: %+v", o.Keys)
+	}
+
+	// A moving dot ends up where the keys say on each frame.
+	base := &Media{Format: "gif", Loop: 0}
+	for i := 0; i < 3; i++ {
+		base.Frames = append(base.Frames, image.NewNRGBA(image.Rect(0, 0, 20, 20)))
+		base.Delays = append(base.Delays, 5)
+	}
+	dot := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	for i := range dot.Pix {
+		dot.Pix[i] = 255
+	}
+	over := &Media{Format: "png", Frames: []*image.NRGBA{dot}, Delays: []int{0}}
+	mo := OverlayOptions{Opacity: 100, FrameTo: -1}
+	mo.SetKey(Keyframe{Frame: 0, X: 0, Y: 0, ScalePct: 100})
+	mo.SetKey(Keyframe{Frame: 2, X: 10, Y: 10, ScalePct: 100})
+	out := Overlay(base, over, mo)
+	if out.Frames[0].NRGBAAt(0, 0).A != 255 || out.Frames[1].NRGBAAt(5, 5).A != 255 || out.Frames[2].NRGBAAt(10, 10).A != 255 {
+		t.Fatal("dot did not follow the keyframes")
+	}
+	if out.Frames[1].NRGBAAt(0, 0).A != 0 {
+		t.Fatal("dot painted at the wrong place on frame 1")
+	}
+}

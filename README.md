@@ -24,7 +24,7 @@ moji party.gif    # open with a file loaded
 | **Crop** | Interactive crop on a live preview. Nudge, resize, square lock, centre, auto-trim to content. Works on GIFs too. |
 | **GIF Squeeze** | Global palette, inter-frame diffing with bounding-box cropping, optional frame dropping (timing preserved), speed change, dithering. |
 | **Mega Emoji** | Slices an image into an R×C grid, pads so tiles are square, compresses each tile, and writes the `:name-r-c:` text to paste in Slack. |
-| **Overlay** | Stamps a PNG (or an animated GIF) onto a still or GIF. Place and scale it interactively; limit it to a frame range. |
+| **Overlay** | Stamps a PNG (or an animated GIF) onto a still or GIF. Place and scale it interactively; limit it to a frame range. On a GIF, press `k` to keyframe the pose on a frame, step frames with `,` `.` and move it again: the overlay glides between keys. `space` plays it back. |
 | **Remove Background** | Chroma-key with live tuning: flood from the edges (keeps enclosed areas) or everywhere, tolerance, soft edges, auto-trim. Key colour auto-detected, typed as hex, or sampled from a block of the image. A block eraser handles the rest by hand, per frame or on every frame of a GIF. |
 
 Outputs default to a name next to the input (`name-compressed.png`,

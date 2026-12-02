@@ -24,11 +24,22 @@ type formScreen struct {
 	onDone func() tea.Cmd
 	intro  string
 	extra  *ops.Media // a second image to show (overlay)
+	build  func() *huh.Form
 }
 
-func newFormScreen(st *state, op opDef, intro string, form *huh.Form, onDone func() tea.Cmd) *formScreen {
-	form = form.WithTheme(formTheme()).WithShowHelp(false)
-	return &formScreen{st: st, op: op, form: form, prev: newPreviewer(st.media), onDone: onDone, intro: intro}
+// newFormScreen takes a factory rather than a form: a huh form that has been
+// submitted is finished for good (it renders nothing and ignores input), so
+// when the user comes back from the result screen to tweak settings the form
+// is rebuilt. The field values live in variables captured by the factory's
+// closure, so the rebuilt form shows the same choices.
+func newFormScreen(st *state, op opDef, intro string, build func() *huh.Form, onDone func() tea.Cmd) *formScreen {
+	f := &formScreen{st: st, op: op, build: build, prev: newPreviewer(st.media), onDone: onDone, intro: intro}
+	f.fresh()
+	return f
+}
+
+func (f *formScreen) fresh() {
+	f.form = f.build().WithTheme(formTheme()).WithShowHelp(false)
 }
 
 func (f *formScreen) Title() string { return f.op.name }
@@ -59,6 +70,9 @@ func (f *formScreen) resize() {
 }
 
 func (f *formScreen) Init() tea.Cmd {
+	if f.form.State != huh.StateNormal {
+		f.fresh()
+	}
 	f.resize()
 	return tea.Batch(f.form.Init(), f.prev.play())
 }
@@ -150,7 +164,8 @@ func newCompressForm(st *state) screen {
 	if st.media.Animated() {
 		intro = "Animated input: this runs the GIF ladder (palette → frame drop → downscale). GIF Squeeze has more knobs."
 	}
-	form := huh.NewForm(huh.NewGroup(
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
 		huh.NewSelect[int64]().Title("Size budget").
 			Options(
 				huh.NewOption("128 KB · Slack emoji", int64(ops.SlackMaxBytes)),
@@ -163,7 +178,8 @@ func newCompressForm(st *state) screen {
 		yesNo("Allow shrinking below 128 px if needed?", "", &shrink),
 		yesNo("Dither when reducing colours?", "smoother gradients, slightly larger files", &dither),
 	))
-	return newFormScreen(st, op, intro, form, func() tea.Cmd {
+	}
+	return newFormScreen(st, op, intro, build, func() tea.Cmd {
 		media := st.media
 		return push(newWork(st, op, func(report func(ops.Step)) (*jobResult, error) {
 			res, err := ops.Compress(media, ops.CompressOptions{Budget: budget, Format: format, NoShrink: !shrink, Dither: dither}, report)
@@ -188,7 +204,8 @@ func newSqueezeForm(st *state) screen {
 		dither       = false
 		budget int64 = ops.SlackMaxBytes
 	)
-	form := huh.NewForm(huh.NewGroup(
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
 		huh.NewSelect[int]().Title("Palette ceiling").Description("fewer colours → smaller file").
 			Options(huh.NewOption("256 colours", 256), huh.NewOption("128", 128), huh.NewOption("64", 64), huh.NewOption("32", 32)).Value(&colors),
 		huh.NewSelect[int]().Title("Playback speed").
@@ -199,8 +216,9 @@ func newSqueezeForm(st *state) screen {
 		yesNo("Downscale if needed?", "", &shrink),
 		yesNo("Dither?", "", &dither),
 	))
+	}
 	intro := fmt.Sprintf("%d frames · %.1fs · inter-frame diffing is always on.", len(st.media.Frames), float64(st.media.Duration())/1000)
-	return newFormScreen(st, op, intro, form, func() tea.Cmd {
+	return newFormScreen(st, op, intro, build, func() tea.Cmd {
 		media := st.media
 		return push(newWork(st, op, func(report func(ops.Step)) (*jobResult, error) {
 			res, err := ops.Compress(media, ops.CompressOptions{Budget: budget, Format: "gif", MaxColors: colors, Speed: speed, NoDrop: !drop, NoShrink: !shrink, Dither: dither}, report)
@@ -255,7 +273,8 @@ func newMegaForm(st *state) screen {
 		square   = true
 		compress = true
 	)
-	form := huh.NewForm(huh.NewGroup(
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
 		huh.NewInput().Title("Emoji name").Description("tiles become :name-row-col:").Value(&name).Validate(func(s string) error {
 			if !slugRe.MatchString(s) {
 				return errors.New("lowercase letters, digits, - and _ only")
@@ -267,7 +286,8 @@ func newMegaForm(st *state) screen {
 		yesNo("Square tiles?", "pads the canvas so the grid lines up in Slack", &square),
 		yesNo("Compress every tile to Slack size?", "", &compress),
 	))
-	return newFormScreen(st, op, "Slices the image into a grid. Each tile becomes its own emoji; the paste text is written alongside.", form, func() tea.Cmd {
+	}
+	return newFormScreen(st, op, "Slices the image into a grid. Each tile becomes its own emoji; the paste text is written alongside.", build, func() tea.Cmd {
 		media := st.media
 		r, _ := strconv.Atoi(strings.TrimSpace(rows))
 		c, _ := strconv.Atoi(strings.TrimSpace(cols))
@@ -340,12 +360,12 @@ func newOverlayForm(st *state, over *ops.Media) screen {
 			intField("To frame", fmt.Sprintf("1 to %d", n), &to, 1, n),
 		).WithHideFunc(func() bool { return frames != "range" }))
 	}
-	form := huh.NewForm(groups...)
+	build := func() *huh.Form { return huh.NewForm(groups...) }
 	kind := "still"
 	if over.Animated() {
 		kind = fmt.Sprintf("GIF, %d frames", len(over.Frames))
 	}
-	fs := newFormScreen(st, op, fmt.Sprintf("Overlay: %s (%d×%d, %s). Next you place it on the image.", filepath.Base(over.Path), over.Width(), over.Height(), kind), form, func() tea.Cmd {
+	fs := newFormScreen(st, op, fmt.Sprintf("Overlay: %s (%d×%d, %s). Next you place it on the image.", filepath.Base(over.Path), over.Width(), over.Height(), kind), build, func() tea.Cmd {
 		o := ops.OverlayOptions{ScalePct: 100, Opacity: atoi(opacity, 100), FrameFrom: 0, FrameTo: -1, Animate: animate}
 		if frames == "range" {
 			o.FrameFrom = atoi(from, 1) - 1
