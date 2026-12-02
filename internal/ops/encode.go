@@ -120,79 +120,118 @@ func EncodeGIF(m *Media, opts GIFOptions) (*Encoded, error) {
 	w, h := m.Width(), m.Height()
 
 	g := &gif.GIF{LoopCount: m.Loop, Config: image.Config{Width: w, Height: h}}
-	var prev *image.Paletted
-	for i, f := range m.Frames {
-		full := ToPaletted(f, pal, transIdx, opts.Dither)
-		delay := 10
-		if i < len(m.Delays) {
-			delay = m.Delays[i]
-		}
-		if !opts.Optimize || prev == nil {
+	T := uint8(transIdx)
+	if !opts.Optimize {
+		for i, f := range m.Frames {
+			full := ToPaletted(f, pal, transIdx, opts.Dither)
 			g.Image = append(g.Image, full)
-			g.Delay = append(g.Delay, delay)
-			g.Disposal = append(g.Disposal, gif.DisposalNone)
-			prev = full
-			continue
-		}
-		// Does any pixel go from visible to transparent? Then the previous
-		// frame must be cleared before drawing, and we draw this frame fully.
-		needsClear := false
-		for j := range full.Pix {
-			if full.Pix[j] == uint8(transIdx) && prev.Pix[j] != uint8(transIdx) {
-				needsClear = true
-				break
+			g.Delay = append(g.Delay, delayAt(m, i))
+			// With transparent pixels every frame must start from a clean
+			// canvas, otherwise the previous frame shows through the holes.
+			d := byte(gif.DisposalNone)
+			if anyTrans {
+				d = gif.DisposalBackground
 			}
+			g.Disposal = append(g.Disposal, d)
 		}
-		if needsClear {
-			g.Disposal[len(g.Disposal)-1] = gif.DisposalBackground
-			g.Image = append(g.Image, full)
-			g.Delay = append(g.Delay, delay)
-			g.Disposal = append(g.Disposal, gif.DisposalNone)
-			prev = full
-			continue
+	} else {
+		// Inter-frame optimisation that models the decoder's canvas. Each
+		// emitted frame paints only the pixels that differ from the canvas.
+		// A pixel can only *become* transparent through disposal, so when a
+		// frame needs pixels erased the previous frame is widened to cover
+		// them and marked "restore to background", which clears that
+		// rectangle before the new frame is drawn.
+		canvas := make([]uint8, w*h)
+		for j := range canvas {
+			canvas[j] = T
 		}
-		// Diff against previous: identical pixels become transparent.
-		diff := image.NewPaletted(full.Rect, full.Palette)
-		minX, minY, maxX, maxY := w, h, -1, -1
-		for y := 0; y < h; y++ {
-			for x := 0; x < w; x++ {
-				j := y*w + x
-				if full.Pix[j] == prev.Pix[j] {
-					diff.Pix[j] = uint8(transIdx)
+		var lastRect image.Rectangle
+		for i, f := range m.Frames {
+			full := ToPaletted(f, pal, transIdx, opts.Dither)
+			delay := delayAt(m, i)
+			if i == 0 {
+				g.Image = append(g.Image, full)
+				g.Delay = append(g.Delay, delay)
+				g.Disposal = append(g.Disposal, gif.DisposalNone)
+				copy(canvas, full.Pix)
+				lastRect = full.Rect
+				continue
+			}
+			// Pixels that must be erased.
+			erase := image.Rectangle{Min: image.Pt(w, h), Max: image.Pt(-1, -1)}
+			for y := 0; y < h; y++ {
+				for x := 0; x < w; x++ {
+					j := y*w + x
+					if full.Pix[j] == T && canvas[j] != T {
+						erase = erase.Union(image.Rect(x, y, x+1, y+1))
+					}
+				}
+			}
+			if erase.Max.X >= 0 {
+				// Widen the previous frame to cover the erase area and make it
+				// clear itself afterwards.
+				r := lastRect.Union(erase)
+				last := g.Image[len(g.Image)-1]
+				wide := image.NewPaletted(r, last.Palette)
+				for j := range wide.Pix {
+					wide.Pix[j] = T
+				}
+				for y := last.Rect.Min.Y; y < last.Rect.Max.Y; y++ {
+					for x := last.Rect.Min.X; x < last.Rect.Max.X; x++ {
+						wide.Pix[wide.PixOffset(x, y)] = last.Pix[last.PixOffset(x, y)]
+					}
+				}
+				g.Image[len(g.Image)-1] = wide
+				g.Disposal[len(g.Disposal)-1] = gif.DisposalBackground
+				for y := r.Min.Y; y < r.Max.Y; y++ {
+					for x := r.Min.X; x < r.Max.X; x++ {
+						canvas[y*w+x] = T
+					}
+				}
+			}
+			// Paint what differs from the canvas.
+			diff := image.NewPaletted(full.Rect, full.Palette)
+			box := image.Rectangle{Min: image.Pt(w, h), Max: image.Pt(-1, -1)}
+			for y := 0; y < h; y++ {
+				for x := 0; x < w; x++ {
+					j := y*w + x
+					if full.Pix[j] == canvas[j] {
+						diff.Pix[j] = T
+						continue
+					}
+					diff.Pix[j] = full.Pix[j]
+					box = box.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+			if box.Max.X < 0 {
+				if erase.Max.X < 0 {
+					// Nothing changed at all: just hold the previous frame longer.
+					g.Delay[len(g.Delay)-1] += delay
 					continue
 				}
-				diff.Pix[j] = full.Pix[j]
-				if x < minX {
-					minX = x
-				}
-				if x > maxX {
-					maxX = x
-				}
-				if y < minY {
-					minY = y
-				}
-				if y > maxY {
-					maxY = y
-				}
+				// Only erasures: emit an empty 1×1 frame to carry the delay.
+				box = image.Rect(0, 0, 1, 1)
 			}
+			sub := diff.SubImage(box).(*image.Paletted)
+			g.Image = append(g.Image, sub)
+			g.Delay = append(g.Delay, delay)
+			g.Disposal = append(g.Disposal, gif.DisposalNone)
+			copy(canvas, full.Pix)
+			lastRect = box
 		}
-		if maxX < 0 {
-			// Nothing changed: extend previous frame's delay instead of
-			// emitting an empty frame.
-			g.Delay[len(g.Delay)-1] += delay
-			continue
-		}
-		sub := diff.SubImage(image.Rect(minX, minY, maxX+1, maxY+1)).(*image.Paletted)
-		g.Image = append(g.Image, sub)
-		g.Delay = append(g.Delay, delay)
-		g.Disposal = append(g.Disposal, gif.DisposalNone)
-		prev = full
 	}
 	var buf bytes.Buffer
 	if err := gif.EncodeAll(&buf, g); err != nil {
 		return nil, err
 	}
 	return &Encoded{Data: buf.Bytes(), Format: "gif", Width: w, Height: h, Frames: len(g.Image), Colors: len(pal)}, nil
+}
+
+func delayAt(m *Media, i int) int {
+	if i < len(m.Delays) {
+		return m.Delays[i]
+	}
+	return 10
 }
 
 func hasTransparent(f *image.NRGBA) bool {

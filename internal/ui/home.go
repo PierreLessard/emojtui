@@ -92,9 +92,13 @@ func (h *home) View() string {
 		if h.st.media == nil {
 			benchH = 7
 		}
-		bench := h.workbench(w-2, benchH)
 		head := h.header(w, true)
-		grid := h.grid(w - 2)
+		grid := h.grid(w-2, 0)
+		// the workbench takes whatever the tools leave, so the page fills
+		if room := hh - lipgloss.Height(head) - lipgloss.Height(grid); room > benchH {
+			benchH = room
+		}
+		bench := h.workbench(w-2, benchH)
 		out := lipgloss.JoinVertical(lipgloss.Left, head, bench, grid)
 		return lipgloss.NewStyle().Padding(0, 1).Render(out)
 	}
@@ -108,10 +112,16 @@ func (h *home) View() string {
 	}
 	benchW := w - leftW - 3
 	head := h.header(leftW, false)
-	grid := h.grid(leftW)
+	grid := h.grid(leftW, 0)
 	left := lipgloss.JoinVertical(lipgloss.Left, head, grid)
-	// both columns get exactly the same height so the borders line up
-	benchH := lipgloss.Height(left)
+	// Fill the whole body: spare rows go between the cards (one each), the
+	// rest stays below. Both columns get exactly the same height so the
+	// borders line up.
+	benchH := maxI(lipgloss.Height(left), hh)
+	if nrows := (len(opDefs) + h.cols() - 1) / h.cols(); benchH-lipgloss.Height(left) >= nrows-1 && nrows > 1 {
+		grid = h.grid(leftW, 1)
+		left = lipgloss.JoinVertical(lipgloss.Left, head, grid)
+	}
 	bench := h.workbench(benchW, benchH)
 	left = lipgloss.NewStyle().Height(benchH).Render(left)
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, " ", bench)
@@ -137,7 +147,8 @@ func mediaSummary(m *ops.Media) string {
 	return s
 }
 
-func (h *home) grid(width int) string {
+// grid lays the tool cards out; vgap blank lines separate the rows.
+func (h *home) grid(width, vgap int) string {
 	cols := h.cols()
 	gap := 1
 	cardW := (width - gap*(cols-1)) / cols
@@ -151,6 +162,9 @@ func (h *home) grid(width int) string {
 				cards = append(cards, strings.Repeat(" ", gap))
 			}
 			cards = append(cards, h.card(opDefs[i], i == h.sel, cardW))
+		}
+		if r > 0 && vgap > 0 {
+			rows = append(rows, strings.Repeat("\n", vgap-1))
 		}
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cards...))
 	}

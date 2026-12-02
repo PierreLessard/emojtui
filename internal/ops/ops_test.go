@@ -212,3 +212,44 @@ func TestOverlayKeyframes(t *testing.T) {
 		t.Fatal("dot painted at the wrong place on frame 1")
 	}
 }
+
+// A transparent-background GIF whose subject moves must round-trip exactly:
+// pixels that become transparent have to be erased, not left behind.
+func TestGIFTransparentMotionRoundTrip(t *testing.T) {
+	m := &Media{Format: "gif"}
+	for i := 0; i < 6; i++ {
+		f := image.NewNRGBA(image.Rect(0, 0, 40, 20))
+		x0 := i * 6
+		for y := 4; y < 12; y++ {
+			for x := x0; x < x0+8 && x < 40; x++ {
+				f.SetNRGBA(x, y, color.NRGBA{200, 40, 90, 255})
+			}
+		}
+		if i == 3 { // a frame where the subject vanishes entirely
+			f = image.NewNRGBA(image.Rect(0, 0, 40, 20))
+		}
+		m.Frames = append(m.Frames, f)
+		m.Delays = append(m.Delays, 5)
+	}
+	for _, opt := range []bool{true, false} {
+		e, err := EncodeGIF(m, GIFOptions{MaxColors: 256, Optimize: opt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := Decode(e.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(back.Frames) != len(m.Frames) {
+			t.Fatalf("optimize=%v: %d frames, want %d", opt, len(back.Frames), len(m.Frames))
+		}
+		for i := range m.Frames {
+			for j := 3; j < len(m.Frames[i].Pix); j += 4 {
+				wantA, gotA := m.Frames[i].Pix[j] >= AlphaCutoff, back.Frames[i].Pix[j] >= AlphaCutoff
+				if wantA != gotA {
+					t.Fatalf("optimize=%v: frame %d pixel %d alpha mismatch (want visible=%v)", opt, i, j/4, wantA)
+				}
+			}
+		}
+	}
+}
