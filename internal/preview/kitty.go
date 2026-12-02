@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math/rand"
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Kitty graphics protocol support using Unicode placeholders: the image is
@@ -27,7 +29,11 @@ var (
 
 	kittyMu      sync.Mutex
 	kittyIDs     = map[*image.NRGBA]int{}
-	kittyNext    = 1
+	kittyAll     []int // every id this process has used, deleted on exit
+	// Image ids live in the terminal, not in this process: a previous run's
+	// images are still there under the ids it used. Starting from a random
+	// 24-bit base keeps placeholders from ever pointing at a stale image.
+	kittyNext = 1 + rand.New(rand.NewSource(time.Now().UnixNano()^int64(os.Getpid()))).Intn(1<<24-1<<20)
 	kittyPending strings.Builder // escape sequences waiting for the next frame
 	kittyGen     int             // bumped whenever the terminal-side cache is wiped
 	kittyLimit   = 400           // images kept before the cache is flushed
@@ -125,7 +131,11 @@ func kittyUpload(img *image.NRGBA, cols, rows int) int {
 	}
 	id := kittyNext
 	kittyNext++
+	if kittyNext >= 1<<24 {
+		kittyNext = 1
+	}
 	kittyIDs[img] = id
+	kittyAll = append(kittyAll, id)
 
 	var buf bytes.Buffer
 	png.Encode(&buf, img)
@@ -198,6 +208,30 @@ func withChecker(img *image.NRGBA) *image.NRGBA {
 		}
 	}
 	return out
+}
+
+// Cleanup deletes every image this process uploaded. Call it after the
+// Bubble Tea program has exited, when nothing else is writing to the tty.
+func Cleanup() {
+	if !Kitty() {
+		return
+	}
+	kittyMu.Lock()
+	defer kittyMu.Unlock()
+	var sb strings.Builder
+	for _, id := range kittyAll {
+		sb.WriteString(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id))
+	}
+	kittyAll = nil
+	kittyIDs = map[*image.NRGBA]int{}
+	out := sb.String()
+	if kittyTmux {
+		out = "\x1bPtmux;" + strings.ReplaceAll(out, "\x1b", "\x1b\x1b") + "\x1b\\"
+	}
+	if f, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0); err == nil {
+		f.WriteString(out)
+		f.Close()
+	}
 }
 
 // Gen identifies the current set of images the terminal holds. Anything that

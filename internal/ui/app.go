@@ -202,5 +202,6 @@ func (a *App) footer() string {
 func Run(path string) error {
 	p := tea.NewProgram(New(path), tea.WithAltScreen())
 	_, err := p.Run()
+	preview.Cleanup() // free the images this run left in the terminal
 	return err
 }
