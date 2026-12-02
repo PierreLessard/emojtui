@@ -30,14 +30,26 @@ var (
 	kittyMu      sync.Mutex
 	kittyIDs     = map[*image.NRGBA]int{}
 	kittyAll     []int // every id this process has used, deleted on exit
+	kittyLive    []kittyImg // uploaded images, oldest first
+	kittyBytes   int        // decoded bytes currently held by the terminal
 	// Image ids live in the terminal, not in this process: a previous run's
 	// images are still there under the ids it used. Starting from a random
 	// 24-bit base keeps placeholders from ever pointing at a stale image.
 	kittyNext = 1 + rand.New(rand.NewSource(time.Now().UnixNano()^int64(os.Getpid()))).Intn(1<<24-1<<20)
 	kittyPending strings.Builder // escape sequences waiting for the next frame
 	kittyGen     int             // bumped whenever the terminal-side cache is wiped
-	kittyLimit   = 400           // images kept before the cache is flushed
+	kittyLimit   = 600           // most images kept at once
+	// kittyBudget bounds the decoded bytes we leave in the terminal. Terminals
+	// cap image storage (Ghostty at 320 MB, and it drops new images rather than
+	// old ones once full), so we evict our oldest images well before that.
+	kittyBudget = 96 << 20
 )
+
+type kittyImg struct {
+	id    int
+	bytes int
+	img   *image.NRGBA
+}
 
 // Kitty reports whether graphics-protocol rendering is active.
 func Kitty() bool {
@@ -124,10 +136,24 @@ func kittyUpload(img *image.NRGBA, cols, rows int) int {
 	if id, ok := kittyIDs[img]; ok {
 		return id
 	}
-	if len(kittyIDs) >= kittyLimit {
-		kittyWrite("\x1b_Ga=d,d=A,q=2\x1b\\")
-		kittyIDs = map[*image.NRGBA]int{}
-		kittyGen++
+	n := img.Rect.Dx() * img.Rect.Dy() * 4
+	evicted := false
+	// Evict in bulk, down to half the budget: each eviction round invalidates
+	// cached placeholders (Gen), so rounds should be rare.
+	target := kittyBudget
+	if kittyBytes+n > kittyBudget || len(kittyLive) >= kittyLimit {
+		target = kittyBudget / 2
+	}
+	for len(kittyLive) > 0 && (kittyBytes+n > target || len(kittyLive) >= kittyLimit) {
+		old := kittyLive[0]
+		kittyLive = kittyLive[1:]
+		kittyBytes -= old.bytes
+		delete(kittyIDs, old.img)
+		kittyWrite(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", old.id))
+		evicted = true
+	}
+	if evicted {
+		kittyGen++ // cached placeholders may point at evicted images
 	}
 	id := kittyNext
 	kittyNext++
@@ -136,6 +162,8 @@ func kittyUpload(img *image.NRGBA, cols, rows int) int {
 	}
 	kittyIDs[img] = id
 	kittyAll = append(kittyAll, id)
+	kittyLive = append(kittyLive, kittyImg{id: id, bytes: n, img: img})
+	kittyBytes += n
 
 	var buf bytes.Buffer
 	png.Encode(&buf, img)
@@ -224,6 +252,7 @@ func Cleanup() {
 	}
 	kittyAll = nil
 	kittyIDs = map[*image.NRGBA]int{}
+	kittyLive, kittyBytes = nil, 0
 	out := sb.String()
 	if kittyTmux {
 		out = "\x1bPtmux;" + strings.ReplaceAll(out, "\x1b", "\x1b\x1b") + "\x1b\\"

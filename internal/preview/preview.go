@@ -48,21 +48,31 @@ func Fit(img *image.NRGBA, cols, rows int) (*image.NRGBA, float64) {
 	pw, ph, s := FitScale(b.Dx(), b.Dy(), cols, rows)
 	ss := SS()
 	if ss > 1 {
+		w2, h2 := pw*ss, ph*ss
 		// never upscale the source just to fill the supersample budget
-		if pw*ss > b.Dx() || ph*ss > b.Dy() {
-			f := float64(b.Dx()) / float64(pw*ss)
-			if g := float64(b.Dy()) / float64(ph*ss); g < f {
+		if w2 > b.Dx() || h2 > b.Dy() {
+			f := float64(b.Dx()) / float64(w2)
+			if g := float64(b.Dy()) / float64(h2); g < f {
 				f = g
 			}
 			if f < 1 {
-				w2, h2 := maxI(pw, int(float64(pw*ss)*f)), maxI(ph, int(float64(ph*ss)*f))
-				return ops.Scale(img, w2, h2), s * float64(w2) / float64(pw)
+				w2, h2 = int(float64(w2)*f), int(float64(h2)*f)
 			}
 		}
-		return ops.Scale(img, pw*ss, ph*ss), s * float64(ss)
+		// and keep uploads modest: an emoji is 128 px, and every byte lives in
+		// the terminal's image memory for as long as the frame is cached
+		if long := maxI(w2, h2); long > MaxUploadPx {
+			f := float64(MaxUploadPx) / float64(long)
+			w2, h2 = int(float64(w2)*f), int(float64(h2)*f)
+		}
+		w2, h2 = maxI(pw, w2), maxI(ph, h2)
+		return ops.Scale(img, w2, h2), s * float64(w2) / float64(pw)
 	}
 	return ops.Scale(img, pw, ph), s
 }
+
+// MaxUploadPx caps the long side of an image sent to a kitty terminal.
+const MaxUploadPx = 512
 
 // SS is the supersample factor Fit uses (1 for half-blocks, 8 for kitty).
 func SS() int { return supersample() }
