@@ -16,7 +16,7 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// SupportedExt reports whether a filename has an extension moji can open.
+// SupportedExt reports whether a filename has an extension emojtui can open.
 func SupportedExt(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif":

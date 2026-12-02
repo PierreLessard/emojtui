@@ -1,4 +1,4 @@
-// Package ops holds every image operation moji performs. It is pure: no
+// Package ops holds every image operation emojtui performs. It is pure: no
 // terminal, no UI, just images in and images out, so it can be tested and
 // reused from a CLI.
 package ops

@@ -1,4 +1,4 @@
-// Command samples writes a few test images for trying moji out.
+// Command samples writes a few test images for trying emojtui out.
 //
 //	go run ./hack/samples <dir>
 package main
@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/PierreLessard/moji-private/internal/ops"
+	"github.com/PierreLessard/emojtui-private/internal/ops"
 )
 
 func main() {

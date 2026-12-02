@@ -17,8 +17,8 @@ import (
 // terminal where to paint it. Because the placeholders are plain text they
 // survive Bubble Tea's redraws, resizes and scrolling.
 //
-// Enabled on kitty, Ghostty and WezTerm, or forced with MOJI_KITTY=1
-// (MOJI_KITTY=0 disables).
+// Enabled on kitty, Ghostty and WezTerm, or forced with EMOJTUI_KITTY=1
+// (EMOJTUI_KITTY=0 disables).
 
 var (
 	kittyOnce    sync.Once
@@ -36,7 +36,7 @@ var (
 // Kitty reports whether graphics-protocol rendering is active.
 func Kitty() bool {
 	kittyOnce.Do(func() {
-		switch os.Getenv("MOJI_KITTY") {
+		switch os.Getenv("EMOJTUI_KITTY") {
 		case "1", "true", "yes":
 			kittyEnabled = true
 		case "0", "false", "no":
@@ -47,7 +47,7 @@ func Kitty() bool {
 			kittyEnabled = strings.Contains(term, "kitty") || os.Getenv("KITTY_WINDOW_ID") != "" ||
 				strings.Contains(term, "ghostty") || prog == "ghostty" || prog == "wezterm"
 			if os.Getenv("TMUX") != "" {
-				kittyEnabled = false // needs allow-passthrough; force with MOJI_KITTY=1
+				kittyEnabled = false // needs allow-passthrough; force with EMOJTUI_KITTY=1
 			}
 		}
 		kittyTmux = os.Getenv("TMUX") != ""

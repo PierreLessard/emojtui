@@ -1,4 +1,4 @@
-// Package ui is the Bubble Tea front end of moji.
+// Package ui is the Bubble Tea front end of emojtui.
 package ui
 
 import (
@@ -9,8 +9,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji-private/internal/ops"
-	"github.com/PierreLessard/moji-private/internal/preview"
+	"github.com/PierreLessard/emojtui-private/internal/ops"
+	"github.com/PierreLessard/emojtui-private/internal/preview"
 )
 
 // Version is set from main.
@@ -22,7 +22,7 @@ type state struct {
 	unsaved *ops.Encoded // the loaded media's bytes if it only exists in memory (see home's s key)
 	width   int
 	height int
-	ascii  bool // MOJI_ASCII=1: avoid emoji glyphs in the chrome
+	ascii  bool // EMOJTUI_ASCII=1: avoid emoji glyphs in the chrome
 }
 
 // bodyHeight is the height screens may use (window minus footer).
@@ -84,7 +84,7 @@ type App struct {
 
 // New builds the app, optionally preloading a file.
 func New(path string) *App {
-	st := &state{ascii: os.Getenv("MOJI_ASCII") == "1"}
+	st := &state{ascii: os.Getenv("EMOJTUI_ASCII") == "1"}
 	a := &App{st: st}
 	home := newHome(st)
 	a.stack = []screen{home}
@@ -102,7 +102,7 @@ func (a *App) top() screen { return a.stack[len(a.stack)-1] }
 
 // Init implements tea.Model.
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.top().Init(), tea.SetWindowTitle("moji"))
+	return tea.Batch(a.top().Init(), tea.SetWindowTitle("emojtui"))
 }
 
 // Update implements tea.Model.
@@ -169,7 +169,7 @@ func (a *App) View() string {
 	w, h := a.st.width, a.st.height
 	if w < 60 || h < 16 {
 		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center,
-			sMuted.Render("moji needs a bigger terminal (60×16 minimum)"))
+			sMuted.Render("emojtui needs a bigger terminal (60×16 minimum)"))
 	}
 	body := a.top().View()
 	footer := a.footer()

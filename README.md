@@ -1,4 +1,4 @@
-# moji 🍡
+# emojtui 🍡
 
 A terminal workbench for Slack custom emoji, built with
 [Bubble Tea](https://github.com/charmbracelet/bubbletea),
@@ -10,10 +10,10 @@ colour, animated GIFs play), every tool shows a before/after, and every
 result is checked against Slack's limits: **128 KB** and **128 × 128 px**.
 
 ```
-go install github.com/PierreLessard/moji-private/cmd/moji@latest   # GOPRIVATE=github.com/PierreLessard/*
+go install github.com/PierreLessard/emojtui-private/cmd/emojtui@latest   # GOPRIVATE=github.com/PierreLessard/*
 
-moji              # open the workbench
-moji party.gif    # open with a file loaded
+emojtui              # open the workbench
+emojtui party.gif    # open with a file loaded
 ```
 
 ## Tools
@@ -35,7 +35,7 @@ overwritten. Supported inputs: PNG, JPEG, GIF, WebP, AVIF.
 
 ```
 mise install
-mise run build      # → bin/moji
+mise run build      # → bin/emojtui
 mise run test
 ```
 
@@ -43,10 +43,10 @@ mise run test
 
 On kitty, Ghostty and WezTerm the previews use the kitty graphics protocol
 (real pixels). Everywhere else they fall back to half-block cells with 24-bit
-colour. Force it with `MOJI_KITTY=1` (needed inside tmux, together with
-`set -g allow-passthrough on`) or turn it off with `MOJI_KITTY=0`.
+colour. Force it with `EMOJTUI_KITTY=1` (needed inside tmux, together with
+`set -g allow-passthrough on`) or turn it off with `EMOJTUI_KITTY=0`.
 
-Set `MOJI_ASCII=1` if your terminal does not render emoji at a stable width.
+Set `EMOJTUI_ASCII=1` if your terminal does not render emoji at a stable width.
 
 ## Saving
 
@@ -57,7 +57,7 @@ output into another tool, `y` copies the saved path.
 ## Layout
 
 ```
-cmd/moji/main.go     entry point
+cmd/emojtui/main.go     entry point
 internal/ops         pure image operations (load, encode, quantize, compress, crop, split, overlay, remove-bg)
 internal/preview     terminal half-block renderer
 internal/ui          Bubble Tea screens: home, browser, forms, cropper, placer, bg tuner, work, result

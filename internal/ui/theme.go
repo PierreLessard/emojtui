@@ -116,11 +116,11 @@ func minI(a, b int) int {
 	return b
 }
 
-// banner is the moji wordmark.
+// banner is the emojtui wordmark.
 var bannerLines = []string{
-	"               ▄   ▄",
-	"█▀▄▀█  █▀▀█    █   █",
-	"█ ▀ █  █▄▄█  ▄▄█   █",
+	"                     ▄    ▄          ▄",
+	"█▀▀█  █▀▄▀█  █▀▀█    █  ▀█▀  █  █  █",
+	"▀▄▄▄  █ ▀ █  █▄▄█  ▄▄█   █▄  ▀▄▄█  █",
 }
 
 func banner() string {
@@ -185,7 +185,7 @@ func padRight(s string, w int) string {
 	return s
 }
 
-// formTheme builds a huh theme on the moji palette.
+// formTheme builds a huh theme on the emojtui palette.
 func formTheme() *huh.Theme {
 	t := huh.ThemeBase()
 	t.Focused.Base = t.Focused.Base.BorderForeground(cViolet)

@@ -256,7 +256,7 @@ func Encode(m *Media) (*Encoded, error) {
 func OutputPath(input, tag, ext string) string {
 	dir := filepath.Dir(input)
 	base := strings.TrimSuffix(filepath.Base(input), filepath.Ext(input))
-	// strip a previous moji tag so chains don't grow forever
+	// strip a previous emojtui tag so chains don't grow forever
 	for _, t := range []string{"-compressed", "-cropped", "-overlay", "-nobg", "-squeezed", "-trimmed"} {
 		base = strings.TrimSuffix(base, t)
 	}

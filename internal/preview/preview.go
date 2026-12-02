@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PierreLessard/moji-private/internal/ops"
+	"github.com/PierreLessard/emojtui-private/internal/ops"
 )
 
 // Checker colours (dark grey pair that reads as "transparent").

@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji-private/internal/ops"
+	"github.com/PierreLessard/emojtui-private/internal/ops"
 )
 
 type home struct {
@@ -144,7 +144,7 @@ func (h *home) View() string {
 func (h *home) header(w int, compact bool) string {
 	tag := sMuted.Render("a mochi-soft workbench for slack emoji ") + sDim.Render("· "+Version)
 	if compact {
-		return lipgloss.JoinVertical(lipgloss.Left, gradient("moji", "#F4A6C6", "#C9A7EB", "#A8D5A2")+"  "+tag, "")
+		return lipgloss.JoinVertical(lipgloss.Left, gradient("emojtui", "#F4A6C6", "#C9A7EB", "#A8D5A2")+"  "+tag, "")
 	}
 	return lipgloss.NewStyle().Padding(0, 0, 1, 1).Render(lipgloss.JoinVertical(lipgloss.Left, banner(), tag))
 }

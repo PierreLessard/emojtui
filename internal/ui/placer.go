@@ -10,8 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/PierreLessard/moji-private/internal/ops"
-	"github.com/PierreLessard/moji-private/internal/preview"
+	"github.com/PierreLessard/emojtui-private/internal/ops"
+	"github.com/PierreLessard/emojtui-private/internal/preview"
 )
 
 // placer positions an overlay on the base interactively. On an animated
