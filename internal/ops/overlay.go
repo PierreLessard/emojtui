@@ -7,18 +7,20 @@ import (
 
 // OverlayOptions place an overlay on top of a base.
 type OverlayOptions struct {
-	X, Y      int  // top-left of the overlay in base pixels
+	X, Y      int  // top-left of the (unrotated) overlay in base pixels
 	ScalePct  int  // overlay scale in percent of its natural size (100 = as is)
+	Angle     int  // degrees clockwise about the overlay's centre
 	Opacity   int  // 0..100
 	FrameFrom int  // first base frame to affect (0-based)
 	FrameTo   int  // last base frame to affect (inclusive); -1 = last
 	Animate   bool // if the overlay is animated, cycle its frames
 
-	// Keys, when set, make the overlay move: each keyframe pins a position
-	// and scale to a base frame and the frames in between are interpolated
-	// linearly. Before the first key the first key's pose is used, after the
-	// last key the last one's. X/Y/ScalePct above are ignored when Keys is
-	// non-empty.
+	// Keys, when set, make the overlay move: each keyframe pins a position,
+	// scale and angle to a base frame and the frames in between are
+	// interpolated linearly. Before the first key the first key's pose is
+	// used, after the last key the last one's. X/Y/ScalePct/Angle above are
+	// ignored when Keys is non-empty. Angles are not wrapped, so keys at 0°
+	// and 720° spin the overlay twice.
 	Keys []Keyframe
 }
 
@@ -27,13 +29,22 @@ type Keyframe struct {
 	Frame    int
 	X, Y     int
 	ScalePct int
+	Angle    int
 }
 
-// Pose is where and how big the overlay is on one frame.
+// Pose is where, how big and how turned the overlay is on one frame.
 type Pose struct {
 	X, Y     int
 	ScalePct int
+	Angle    int
 }
+
+// Key pins p to frame.
+func (p Pose) Key(frame int) Keyframe {
+	return Keyframe{Frame: frame, X: p.X, Y: p.Y, ScalePct: p.ScalePct, Angle: p.Angle}
+}
+
+func (k Keyframe) pose() Pose { return Pose{k.X, k.Y, k.ScalePct, k.Angle} }
 
 // SetKey adds or replaces the keyframe for frame, keeping Keys sorted.
 func (o *OverlayOptions) SetKey(k Keyframe) {
@@ -70,27 +81,31 @@ func (o OverlayOptions) KeyAt(frame int) (Keyframe, bool) {
 // PoseAt returns the overlay's pose on a given base frame.
 func (o OverlayOptions) PoseAt(frame int) Pose {
 	if len(o.Keys) == 0 {
-		return Pose{o.X, o.Y, o.ScalePct}
+		return Pose{o.X, o.Y, o.ScalePct, o.Angle}
 	}
 	ks := o.Keys
 	if frame <= ks[0].Frame {
-		return Pose{ks[0].X, ks[0].Y, ks[0].ScalePct}
+		return ks[0].pose()
 	}
 	last := ks[len(ks)-1]
 	if frame >= last.Frame {
-		return Pose{last.X, last.Y, last.ScalePct}
+		return last.pose()
 	}
 	i := sort.Search(len(ks), func(i int) bool { return ks[i].Frame > frame }) // first key after frame
 	a, b := ks[i-1], ks[i]
 	t := float64(frame-a.Frame) / float64(b.Frame-a.Frame)
 	lerp := func(x, y int) int { return int(float64(x) + (float64(y)-float64(x))*t + 0.5) }
-	return Pose{lerp(a.X, b.X), lerp(a.Y, b.Y), lerp(a.ScalePct, b.ScalePct)}
+	return Pose{lerp(a.X, b.X), lerp(a.Y, b.Y), lerp(a.ScalePct, b.ScalePct), lerp(a.Angle, b.Angle)}
 }
 
-// at returns a copy of o with X/Y/ScalePct resolved for frame.
+// SetPose sets the fixed (unkeyed) pose.
+func (o *OverlayOptions) SetPose(p Pose) {
+	o.X, o.Y, o.ScalePct, o.Angle = p.X, p.Y, p.ScalePct, p.Angle
+}
+
+// at returns a copy of o with the pose resolved for frame.
 func (o OverlayOptions) at(frame int) OverlayOptions {
-	p := o.PoseAt(frame)
-	o.X, o.Y, o.ScalePct = p.X, p.Y, p.ScalePct
+	o.SetPose(o.PoseAt(frame))
 	o.Keys = nil
 	return o
 }
@@ -139,6 +154,7 @@ func Overlay(base, over *Media, o OverlayOptions) *Media {
 	from = clamp(from, 0, to)
 
 	// Resize once per distinct scale (the common case is a single scale).
+	// Rotation happens per frame, after scaling.
 	scaledAt := map[int]*Media{}
 	out := base.Clone()
 	for i := from; i <= to; i++ {
@@ -153,9 +169,22 @@ func Overlay(base, over *Media, o OverlayOptions) *Media {
 		if o.Animate && scaled.Animated() {
 			src = scaled.Frames[(i-from)%len(scaled.Frames)]
 		}
-		composite(out.Frames[i], src, image.Pt(f.X, f.Y), o.Opacity)
+		stampRotated(out.Frames[i], src, f.X, f.Y, f.Angle, o.Opacity)
 	}
 	return out
+}
+
+// stampRotated composites src (already scaled) with its unrotated top-left
+// at (x, y), turned by angle degrees about its centre.
+func stampRotated(dst, src *image.NRGBA, x, y, angle, opacity int) {
+	if angle%360 == 0 {
+		composite(dst, src, image.Pt(x, y), opacity)
+		return
+	}
+	r := RotateFrame(src, float64(angle), true)
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	rw, rh := r.Bounds().Dx(), r.Bounds().Dy()
+	composite(dst, r, image.Pt(x+(w-rw)/2, y+(h-rh)/2), opacity)
 }
 
 // Stamp composites a single overlay frame onto one base frame, returning a
@@ -171,7 +200,7 @@ func Stamp(base *image.NRGBA, over *Media, overFrame int, o OverlayOptions) *ima
 	w, h := OverlaySize(over, o.ScalePct)
 	src := over.Frames[overFrame%len(over.Frames)]
 	dst := cloneNRGBA(base)
-	composite(dst, Scale(src, w, h), image.Pt(o.X, o.Y), o.Opacity)
+	stampRotated(dst, Scale(src, w, h), o.X, o.Y, o.Angle, o.Opacity)
 	return dst
 }
 
