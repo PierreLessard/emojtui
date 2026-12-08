@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="emojtui">
+  <defs>
+    <linearGradient id="word" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#F4A6C6"/>
+      <stop offset="0.55" stop-color="#C9A7EB"/>
+      <stop offset="1" stop-color="#A8D5A2"/>
+    </linearGradient>
+    <linearGradient id="plate" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#2A2433"/>
+      <stop offset="1" stop-color="#1E1A25"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.35" cy="0.3" r="0.7">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- icon: a terminal window holding a dango -->
+  <g transform="translate(12 12)">
+    <rect width="176" height="176" rx="40" fill="url(#plate)" stroke="#6E6488" stroke-width="3"/>
+    <circle cx="34" cy="30" r="6" fill="#E07A8A"/>
+    <circle cx="54" cy="30" r="6" fill="#F2DDA4"/>
+    <circle cx="74" cy="30" r="6" fill="#A8D5A2"/>
+    <line x1="14" y1="48" x2="162" y2="48" stroke="#6E6488" stroke-width="2"/>
+
+    <!-- skewer, tilted -->
+    <g transform="rotate(-35 88 112)">
+      <line x1="88" y1="40" x2="88" y2="176" stroke="#D9B98C" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="88" cy="70" r="22" fill="#F4A6C6"/>
+      <circle cx="88" cy="70" r="22" fill="url(#shine)"/>
+      <circle cx="88" cy="112" r="22" fill="#F3EEF4"/>
+      <circle cx="88" cy="112" r="22" fill="url(#shine)"/>
+      <circle cx="88" cy="154" r="22" fill="#A8D5A2"/>
+      <circle cx="88" cy="154" r="22" fill="url(#shine)"/>
+      <!-- tiny face on the middle mochi -->
+      <circle cx="81" cy="110" r="2.6" fill="#1E1A25"/>
+      <circle cx="95" cy="110" r="2.6" fill="#1E1A25"/>
+      <path d="M84 117 q4 4 8 0" fill="none" stroke="#1E1A25" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="76" cy="116" r="3" fill="#F4A6C6" opacity="0.7"/>
+      <circle cx="100" cy="116" r="3" fill="#F4A6C6" opacity="0.7"/>
+    </g>
+
+    <!-- prompt -->
+    <text x="22" y="160" font-family="ui-monospace, 'JetBrains Mono', Menlo, monospace" font-size="22" font-weight="700" fill="#C9A7EB">›</text>
+    <rect x="40" y="144" width="12" height="20" rx="2" fill="#C9A7EB"/>
+  </g>
+
+</svg>
