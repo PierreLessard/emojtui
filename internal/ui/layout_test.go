@@ -68,6 +68,12 @@ func TestScreensFit(t *testing.T) {
 			p := newPlacer(st, over, ops.OverlayOptions{ScalePct: 50, Opacity: 100, FrameTo: -1})
 			checkFits(t, name("placer"), st, p.View())
 
+			ro := newRotator(st)
+			ro.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+			ro.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+			ro.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+			checkFits(t, name("rotate"), st, ro.View())
+
 			enc, _ := ops.Encode(ops.Fit(st.media, 128))
 			r := newResult(st, &jobResult{op: opByID(opCompress), before: st.media, after: ops.Fit(st.media, 128), encoded: enc, outPath: "/tmp/x/test-compressed.png"})
 			checkFits(t, name("result"), st, r.View())

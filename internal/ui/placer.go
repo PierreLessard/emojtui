@@ -14,9 +14,9 @@ import (
 	"github.com/PierreLessard/emojtui/internal/preview"
 )
 
-// placer positions an overlay on the base interactively. On an animated
-// base it can also keyframe the overlay: press k on a frame to pin the
-// current pose there, step to another frame, move it, and the overlay
+// placer positions, scales and rotates an overlay on the base
+// interactively. On an animated base it can also keyframe the overlay:
+// press k on a frame to pin the current pose (angle included) there, step to another frame, move it, and the overlay
 // glides between the pins. Once the first key exists every move pins the
 // frame being viewed, so the flow is just move · next · move · next.
 type placer struct {
@@ -26,6 +26,7 @@ type placer struct {
 	o       ops.OverlayOptions
 	frame   int
 	step    int
+	rotStep int // degrees per r / e press
 	playing bool
 	tickID  int
 }
@@ -33,13 +34,13 @@ type placer struct {
 type placerTickMsg struct{ id int }
 
 func newPlacer(st *state, over *ops.Media, o ops.OverlayOptions) *placer {
-	return &placer{st: st, base: ops.OverlayTimeline(st.media, over, o.Animate), over: over, o: o, frame: o.FrameFrom, step: 4}
+	return &placer{st: st, base: ops.OverlayTimeline(st.media, over, o.Animate), over: over, o: o, frame: o.FrameFrom, step: 4, rotStep: 15}
 }
 
 func (p *placer) Title() string { return "overlay" }
 func (p *placer) Init() tea.Cmd { return nil }
 func (p *placer) Hints() []keyHint {
-	h := []keyHint{{"←↑↓→", "move"}, {"+/-", "scale"}, {"o", "opacity"}, {"c", "centre"}, {"[ ]", "step"}}
+	h := []keyHint{{"←↑↓→", "move"}, {"+/-", "scale"}, {"e/r", "rotate"}, {"o", "opacity"}, {"c", "centre"}, {"[ ]", "step"}}
 	if p.base.Animated() {
 		h = append(h, keyHint{", .", "frame"}, keyHint{"space", "play"}, keyHint{"k", "keyframe"})
 		if p.tracking() {
@@ -65,11 +66,13 @@ func (p *placer) pose() ops.Pose { return p.o.PoseAt(p.frame) }
 // tracking, otherwise as a keyframe on this frame.
 func (p *placer) setPose(ps ops.Pose) {
 	if p.tracking() {
-		p.o.SetKey(ops.Keyframe{Frame: p.frame, X: ps.X, Y: ps.Y, ScalePct: ps.ScalePct})
+		p.o.SetKey(ps.Key(p.frame))
 		return
 	}
-	p.o.X, p.o.Y, p.o.ScalePct = ps.X, ps.Y, ps.ScalePct
+	p.o.SetPose(ps)
 }
+
+var rotSteps = []int{1, 5, 15, 45, 90}
 
 func (p *placer) tick() tea.Cmd {
 	d := 10
@@ -114,6 +117,25 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case "down", "j":
 		ps.Y += s
 		p.setPose(ps)
+	case "r":
+		ps.Angle += p.rotStep
+		p.setPose(ps)
+	case "e":
+		ps.Angle -= p.rotStep
+		p.setPose(ps)
+	case "0":
+		ps.Angle = 0
+		p.setPose(ps)
+	case "t":
+		next := rotSteps[0]
+		for _, v := range rotSteps {
+			if v > p.rotStep {
+				next = v
+				break
+			}
+		}
+		p.rotStep = next
+		return p, toast(fmt.Sprintf("rotate step %d°", next))
 	case "+", "=":
 		ps.ScalePct = minI(800, ps.ScalePct+maxI(1, ps.ScalePct/10))
 		p.setPose(ps)
@@ -171,14 +193,14 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 		p.o.DropKey(p.frame)
 		if !p.tracking() {
-			p.o.X, p.o.Y, p.o.ScalePct = ps.X, ps.Y, ps.ScalePct
+			p.o.SetPose(ps)
 			return p, toast("tracking off · overlay is fixed again")
 		}
 		return p, toast(fmt.Sprintf("key dropped · %d left", len(p.o.Keys)))
 	case "K":
 		if p.tracking() {
 			p.o.Keys = nil
-			p.o.X, p.o.Y, p.o.ScalePct = ps.X, ps.Y, ps.ScalePct
+			p.o.SetPose(ps)
 			return p, toast("all keys cleared")
 		}
 	case "enter":
@@ -194,7 +216,7 @@ func (p *placer) keyframe() tea.Cmd {
 	}
 	ps := p.pose()
 	first := !p.tracking()
-	p.o.SetKey(ops.Keyframe{Frame: p.frame, X: ps.X, Y: ps.Y, ScalePct: ps.ScalePct})
+	p.o.SetKey(ps.Key(p.frame))
 	if first {
 		return toast("keyframe set · step frames with , . and move; each move pins that frame")
 	}
@@ -278,7 +300,7 @@ func (p *placer) View() string {
 			of = p.frame - p.o.FrameFrom
 		}
 		o := p.o
-		o.X, o.Y, o.ScalePct = ps.X, ps.Y, ps.ScalePct
+		o.SetPose(ps)
 		img = ops.Stamp(base, p.over, of, o)
 	} else {
 		img = base
@@ -311,10 +333,11 @@ func (p *placer) View() string {
 		{"overlay", filepath.Base(p.over.Path)},
 		{"size", fmt.Sprintf("%d × %d px (%d%%)", ow, oh, ps.ScalePct)},
 		{"position", fmt.Sprintf("%d, %d", ps.X, ps.Y)},
+		{"rotation", angleLabel(ps.Angle)},
 		{"opacity", fmt.Sprintf("%d%%", p.o.Opacity)},
 		{"frames", rangeLine},
 		{"viewing", frameLine},
-		{"step", fmt.Sprintf("%d px", p.step)},
+		{"step", fmt.Sprintf("%d px · %d°", p.step, p.rotStep)},
 	}
 	if animated {
 		track := sDim.Render("off · k pins this frame")
@@ -348,4 +371,17 @@ func (p *placer) View() string {
 		body = lipgloss.JoinVertical(lipgloss.Left, sPanelActive.Render(main), side)
 	}
 	return lipgloss.NewStyle().Padding(0, 2).Render(lipgloss.JoinVertical(lipgloss.Left, title, "", body))
+}
+
+// angleLabel shows an angle, counting whole turns when there are any
+// (keyframed spins go past 360°).
+func angleLabel(a int) string {
+	s := fmt.Sprintf("%d°", a)
+	switch t := a / 360; {
+	case t == 1 || t == -1:
+		s += sDim.Render(fmt.Sprintf(" (%+d turn)", t))
+	case t != 0:
+		s += sDim.Render(fmt.Sprintf(" (%+d turns)", t))
+	}
+	return s
 }
