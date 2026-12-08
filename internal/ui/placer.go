@@ -26,7 +26,6 @@ type placer struct {
 	o       ops.OverlayOptions
 	frame   int
 	step    int
-	rotStep int // degrees per r / e press
 	playing bool
 	tickID  int
 }
@@ -34,7 +33,7 @@ type placer struct {
 type placerTickMsg struct{ id int }
 
 func newPlacer(st *state, over *ops.Media, o ops.OverlayOptions) *placer {
-	return &placer{st: st, base: ops.OverlayTimeline(st.media, over, o.Animate), over: over, o: o, frame: o.FrameFrom, step: 4, rotStep: 15}
+	return &placer{st: st, base: ops.OverlayTimeline(st.media, over, o.Animate), over: over, o: o, frame: o.FrameFrom, step: 4}
 }
 
 func (p *placer) Title() string { return "overlay" }
@@ -72,7 +71,8 @@ func (p *placer) setPose(ps ops.Pose) {
 	p.o.SetPose(ps)
 }
 
-var rotSteps = []int{1, 5, 15, 45, 90}
+// rotStep is how far e / r turn things, in degrees.
+const rotStep = 15
 
 func (p *placer) tick() tea.Cmd {
 	d := 10
@@ -118,24 +118,11 @@ func (p *placer) Update(msg tea.Msg) (screen, tea.Cmd) {
 		ps.Y += s
 		p.setPose(ps)
 	case "r":
-		ps.Angle += p.rotStep
+		ps.Angle += rotStep
 		p.setPose(ps)
 	case "e":
-		ps.Angle -= p.rotStep
+		ps.Angle -= rotStep
 		p.setPose(ps)
-	case "0":
-		ps.Angle = 0
-		p.setPose(ps)
-	case "t":
-		next := rotSteps[0]
-		for _, v := range rotSteps {
-			if v > p.rotStep {
-				next = v
-				break
-			}
-		}
-		p.rotStep = next
-		return p, toast(fmt.Sprintf("rotate step %d°", next))
 	case "+", "=":
 		ps.ScalePct = minI(800, ps.ScalePct+maxI(1, ps.ScalePct/10))
 		p.setPose(ps)
@@ -337,7 +324,7 @@ func (p *placer) View() string {
 		{"opacity", fmt.Sprintf("%d%%", p.o.Opacity)},
 		{"frames", rangeLine},
 		{"viewing", frameLine},
-		{"step", fmt.Sprintf("%d px · %d°", p.step, p.rotStep)},
+		{"step", fmt.Sprintf("%d px", p.step)},
 	}
 	if animated {
 		track := sDim.Render("off · k pins this frame")

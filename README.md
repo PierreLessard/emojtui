@@ -1,11 +1,9 @@
-<p align="center"><img src="assets/logo.svg" alt="emojtui" width="560"></p>
-
 # emojtui 🍡
 
 A terminal workbench for Slack custom emoji. Compress, crop, squeeze GIFs,
-slice mega emoji, overlay images onto GIFs, rotate and spin, and remove
-backgrounds, with live previews right in the terminal and every result
-checked against Slack's limits (128 KB, 128 × 128 px).
+slice mega emoji, overlay images onto GIFs and remove backgrounds, with live
+previews right in the terminal and every result checked against Slack's
+limits (128 KB, 128 × 128 px).
 
 <img width="1915" height="1046" alt="image" src="https://github.com/user-attachments/assets/792c77ce-8a1d-4227-9d1b-287f7cf530d5" />
 
@@ -36,13 +34,10 @@ Supported inputs: PNG, JPEG, GIF, WebP, AVIF.
 
 ### Rotation
 
-`e` / `r` turn things anticlockwise / clockwise (`t` changes the step, `0`
-sets it upright). In **Overlay** the angle is part of the keyframe, so an
-overlay can move, grow and spin between keys on a GIF (keys at 0° and 720°
-spin it twice). The **Rotate** tool turns the whole image: `s` adds whole
-spins per loop (a still becomes a looping GIF, `n` sets its frame count),
-`k` keyframes the angle per frame on a GIF, and `f` grows the canvas
-instead of clipping the corners.
+`e` / `r` turn anticlockwise / clockwise by 15°. In Overlay the angle is part
+of the keyframe, so an overlay can move, grow and spin between keys on a GIF
+(keys at 0° and 720° spin it twice). In Crop they turn the whole image
+before you cut it out.
 
 ## Previews
 

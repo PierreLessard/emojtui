@@ -35,7 +35,7 @@ func (h *home) Hints() []keyHint {
 	if h.st.unsaved != nil {
 		hints = append(hints, keyHint{"s", "save"})
 	}
-	return append(hints, keyHint{"1-7", "jump"}, keyHint{"q", "quit"})
+	return append(hints, keyHint{"1-6", "jump"}, keyHint{"q", "quit"})
 }
 
 // cols is 1 on tall landscape windows (a list of tools beside a big
@@ -90,7 +90,7 @@ func (h *home) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 		h.st.unsaved = nil
 		return h, toast("saved " + shortenPath(h.st.media.Path, 60))
-	case "1", "2", "3", "4", "5", "6", "7":
+	case "1", "2", "3", "4", "5", "6":
 		h.sel = int(k.String()[0] - '1')
 		return h, startOp(h.st, opDefs[h.sel].id)
 	}

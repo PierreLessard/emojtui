@@ -63,56 +63,23 @@ func TestRotateArbitraryAngle(t *testing.T) {
 	}
 }
 
-func TestRotateSpinStillBecomesGIF(t *testing.T) {
-	still := Still(dotAt(9, 9, 4, 0), "png") // dot at top-centre
-	out := Rotate(still, RotateOptions{Turns: 1, SpinFrames: 4, SpinDelay: 5})
-	if len(out.Frames) != 4 || out.Format != "gif" || out.Delays[0] != 5 {
-		t.Fatalf("got %d frames format %s", len(out.Frames), out.Format)
-	}
-	want := [][2]int{{4, 0}, {8, 4}, {4, 8}, {0, 4}} // top, right, bottom, left
-	for i, w := range want {
-		if x, y := redAt(out.Frames[i]); x != w[0] || y != w[1] {
-			t.Fatalf("frame %d dot at %d,%d want %v", i, x, y, w)
-		}
-	}
-	if o := Rotate(still, RotateOptions{Angle: 90}); len(o.Frames) != 1 {
-		t.Fatal("a plain rotation keeps a still a still")
-	}
-}
-
-func TestRotateGIFKeyframes(t *testing.T) {
-	m := &Media{Format: "gif"}
-	for i := 0; i < 5; i++ {
-		m.Frames = append(m.Frames, dotAt(9, 9, 4, 0))
+func TestRotateGIF(t *testing.T) {
+	m := &Media{Format: "gif", Loop: 2}
+	for i := 0; i < 3; i++ {
+		m.Frames = append(m.Frames, dotAt(6, 3, i, 0))
 		m.Delays = append(m.Delays, 7)
 	}
-	var o RotateOptions
-	o.SetKey(AngleKey{Frame: 4, Angle: 180})
-	o.SetKey(AngleKey{Frame: 0, Angle: 0})
-	if a := o.AngleAt(2, 5); a != 90 {
-		t.Fatalf("midpoint angle %v", a)
+	out := Rotate(m, 90)
+	if len(out.Frames) != 3 || out.Delays[1] != 7 || out.Loop != 2 || out.Width() != 3 || out.Height() != 6 {
+		t.Fatalf("got %d frames %dx%d", len(out.Frames), out.Width(), out.Height())
 	}
-	out := Rotate(m, o)
-	if len(out.Frames) != 5 || out.Delays[3] != 7 {
-		t.Fatal("timing not kept")
-	}
-	if x, y := redAt(out.Frames[2]); x != 8 || y != 4 {
-		t.Fatalf("frame 2 (90°) dot at %d,%d", x, y)
-	}
-	if x, y := redAt(out.Frames[4]); x != 4 || y != 8 {
-		t.Fatalf("frame 4 (180°) dot at %d,%d", x, y)
-	}
-	// Spin adds on top of keys; with expand every frame shares one canvas.
-	o.Turns, o.Expand = 1, true
-	out = Rotate(m, o)
-	w, h := out.Width(), out.Height()
 	for i, f := range out.Frames {
-		if f.Bounds().Dx() != w || f.Bounds().Dy() != h {
-			t.Fatalf("frame %d canvas %v differs", i, f.Bounds())
+		if x, y := redAt(f); x != 2 || y != i { // top row → right column
+			t.Fatalf("frame %d dot at %d,%d", i, x, y)
 		}
 	}
-	if w < 13 {
-		t.Fatalf("spinning canvas %d should fit the diagonal", w)
+	if r := Rotate(m, 45); r.Width() <= 6 || len(r.Frames) != 3 {
+		t.Fatal("45° should grow the canvas and keep the frames")
 	}
 }
 

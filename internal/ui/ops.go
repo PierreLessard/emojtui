@@ -17,7 +17,6 @@ const (
 	opMega
 	opOverlay
 	opRemoveBG
-	opRotate
 	opOpen
 )
 
@@ -38,7 +37,6 @@ var opDefs = []opDef{
 	{opMega, "Mega Emoji", "🧩", "[m]", "Slice into a grid of tiles, plus the text to paste in Slack.", cGreen, false},
 	{opOverlay, "Overlay", "🎨", "[o]", "Stamp an image or GIF onto a still or GIF, on all frames or some.", cBlue, false},
 	{opRemoveBG, "Remove Background", "🪄", "[b]", "Key out a solid backdrop, erase blocks by hand, tune it live.", cViolet, false},
-	{opRotate, "Rotate", "🔄", "[r]", "Turn a still or GIF, spin it, or keyframe the angle per frame.", cYellow, false},
 }
 
 func opByID(id opID) opDef {
@@ -96,8 +94,6 @@ func startOp(st *state, id opID) tea.Cmd {
 		}))
 	case opRemoveBG:
 		return push(newBGTuner(st))
-	case opRotate:
-		return push(newRotator(st))
 	}
 	return nil
 }

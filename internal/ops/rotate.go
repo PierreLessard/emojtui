@@ -3,7 +3,6 @@ package ops
 import (
 	"image"
 	"math"
-	"sort"
 )
 
 // RotateFrame turns src by deg degrees clockwise about its centre. With
@@ -126,160 +125,11 @@ func bilinear(src *image.NRGBA, x, y float64) (r, g, b, a uint8, ok bool) {
 	return u8(acc[0] / acc[3]), u8(acc[1] / acc[3]), u8(acc[2] / acc[3]), u8(acc[3]), true
 }
 
-// RotateOptions turn a whole image or GIF.
-type RotateOptions struct {
-	Angle  int  // degrees clockwise, applied to every frame
-	Turns  int  // extra full turns spread over the animation (negative = anticlockwise); 0 = no spin
-	Expand bool // grow the canvas to fit instead of clipping corners
-
-	// Keys, when set, replace Angle with a per-frame angle interpolated
-	// between keyed frames (spin still adds on top).
-	Keys []AngleKey
-
-	// SpinFrames is how many frames a still becomes when it spins
-	// (default 12), each shown for SpinDelay 1/100 s (default 6).
-	SpinFrames int
-	SpinDelay  int
-}
-
-// AngleKey pins the rotation at one frame.
-type AngleKey struct {
-	Frame int
-	Angle int
-}
-
-// SetKey adds or replaces the key for k.Frame, keeping Keys sorted.
-func (o *RotateOptions) SetKey(k AngleKey) {
-	for i := range o.Keys {
-		if o.Keys[i].Frame == k.Frame {
-			o.Keys[i] = k
-			return
-		}
+// Rotate turns every frame of m by deg degrees clockwise, growing the
+// canvas to fit. Timing is kept, so it works the same on stills and GIFs.
+func Rotate(m *Media, deg int) *Media {
+	if deg%360 == 0 {
+		return m.Clone()
 	}
-	o.Keys = append(o.Keys, k)
-	sort.Slice(o.Keys, func(i, j int) bool { return o.Keys[i].Frame < o.Keys[j].Frame })
-}
-
-// DropKey removes the key on frame, if any.
-func (o *RotateOptions) DropKey(frame int) bool {
-	for i := range o.Keys {
-		if o.Keys[i].Frame == frame {
-			o.Keys = append(o.Keys[:i:i], o.Keys[i+1:]...)
-			return true
-		}
-	}
-	return false
-}
-
-// BaseAngleAt is the keyed (or fixed) angle on frame, without spin.
-func (o RotateOptions) BaseAngleAt(frame int) float64 {
-	if len(o.Keys) == 0 {
-		return float64(o.Angle)
-	}
-	ks := o.Keys
-	if frame <= ks[0].Frame {
-		return float64(ks[0].Angle)
-	}
-	last := ks[len(ks)-1]
-	if frame >= last.Frame {
-		return float64(last.Angle)
-	}
-	i := sort.Search(len(ks), func(i int) bool { return ks[i].Frame > frame })
-	a, b := ks[i-1], ks[i]
-	t := float64(frame-a.Frame) / float64(b.Frame-a.Frame)
-	return float64(a.Angle) + float64(b.Angle-a.Angle)*t
-}
-
-// AngleAt is the full angle on frame i of an n-frame timeline: the keyed
-// angle plus the spin, which reaches Turns×360° one frame past the end so
-// the loop is seamless.
-func (o RotateOptions) AngleAt(i, n int) float64 {
-	a := o.BaseAngleAt(i)
-	if o.Turns != 0 && n > 0 {
-		a += float64(o.Turns) * 360 * float64(i) / float64(n)
-	}
-	return a
-}
-
-// RotateTimeline is the media the rotation runs over: a still that spins
-// becomes a GIF of SpinFrames copies.
-func RotateTimeline(m *Media, o RotateOptions) *Media {
-	if o.Turns == 0 || m.Animated() {
-		return m
-	}
-	n, d := o.SpinFrames, o.SpinDelay
-	if n < 2 {
-		n = 12
-	}
-	if d < 2 {
-		d = 6
-	}
-	out := &Media{Path: m.Path, Format: "gif", Size: m.Size}
-	for i := 0; i < n; i++ {
-		out.Frames = append(out.Frames, m.Frames[0])
-		out.Delays = append(out.Delays, d)
-	}
-	return out
-}
-
-// RotateSize is the canvas size of a rotated frame. With Expand on an
-// animation whose angle changes, every frame shares one canvas big enough
-// for all of them (the diagonal), so the GIF doesn't jitter.
-func RotateSize(m *Media, o RotateOptions) (int, int) {
-	w, h := m.Width(), m.Height()
-	if !o.Expand {
-		return w, h
-	}
-	tl := RotateTimeline(m, o)
-	n := len(tl.Frames)
-	first := o.AngleAt(0, n)
-	varies := false
-	for i := 1; i < n; i++ {
-		if o.AngleAt(i, n) != first {
-			varies = true
-			break
-		}
-	}
-	if !varies {
-		rad := first * math.Pi / 180
-		if q := math.Mod(first, 90); q == 0 {
-			if int(math.Round(first/90))%2 != 0 {
-				return h, w
-			}
-			return w, h
-		}
-		return rotatedSize(w, h, math.Sin(rad), math.Cos(rad))
-	}
-	d := int(math.Ceil(math.Hypot(float64(w), float64(h))))
-	pad := func(orig int) int { return orig + 2*((d-orig+1)/2) }
-	return pad(w), pad(h)
-}
-
-// RotateFrameAt renders frame i of the rotated output (for previews).
-func RotateFrameAt(m *Media, o RotateOptions, i int) *image.NRGBA {
-	tl := RotateTimeline(m, o)
-	ow, oh := RotateSize(m, o)
-	return rotateOnto(tl, o, clamp(i, 0, len(tl.Frames)-1), ow, oh)
-}
-
-func rotateOnto(tl *Media, o RotateOptions, i, ow, oh int) *image.NRGBA {
-	f := RotateFrame(tl.Frames[i], o.AngleAt(i, len(tl.Frames)), o.Expand)
-	if b := f.Bounds(); b.Dx() == ow && b.Dy() == oh {
-		return f
-	}
-	dst := image.NewNRGBA(image.Rect(0, 0, ow, oh))
-	blit(dst, f, image.Pt((ow-f.Bounds().Dx())/2, (oh-f.Bounds().Dy())/2))
-	return dst
-}
-
-// Rotate turns every frame of m. A still with spin becomes a looping GIF.
-func Rotate(m *Media, o RotateOptions) *Media {
-	tl := RotateTimeline(m, o)
-	ow, oh := RotateSize(m, o)
-	out := &Media{Path: tl.Path, Format: tl.Format, Loop: tl.Loop, Delays: append([]int(nil), tl.Delays...)}
-	out.Frames = make([]*image.NRGBA, len(tl.Frames))
-	for i := range tl.Frames {
-		out.Frames[i] = rotateOnto(tl, o, i, ow, oh)
-	}
-	return out
+	return m.Map(func(f *image.NRGBA) *image.NRGBA { return RotateFrame(f, float64(deg), true) })
 }

@@ -12,9 +12,12 @@ import (
 	"github.com/PierreLessard/emojtui/internal/preview"
 )
 
-// cropper is the interactive crop screen.
+// cropper is the interactive crop screen. e / r turn the image first; the
+// crop is cut from the turned image.
 type cropper struct {
 	st     *state
+	src    *ops.Media // st.media turned by angle
+	angle  int
 	rect   image.Rectangle
 	square bool
 	step   int
@@ -25,7 +28,7 @@ type cropper struct {
 }
 
 func newCropper(st *state) *cropper {
-	c := &cropper{st: st, step: 4, prev: newPreviewer(st.media), scaled: map[int]*image.NRGBA{}}
+	c := &cropper{st: st, src: st.media, step: 4, prev: newPreviewer(st.media), scaled: map[int]*image.NRGBA{}}
 	c.rect = ops.CenterSquare(st.media)
 	c.square = true
 	return c
@@ -34,11 +37,11 @@ func newCropper(st *state) *cropper {
 func (c *cropper) Title() string { return "crop" }
 func (c *cropper) Init() tea.Cmd { return c.prev.play() }
 func (c *cropper) Hints() []keyHint {
-	return []keyHint{{"←↑↓→", "move"}, {"shift+←↑↓→", "resize"}, {"+/-", "grow/shrink"}, {"s", "square"}, {"c", "centre"}, {"t", "auto-trim"}, {"f", "full"}, {"[ ]", "step"}, {"⏎", "apply"}, {"esc", "back"}}
+	return []keyHint{{"←↑↓→", "move"}, {"shift+←↑↓→", "resize"}, {"+/-", "grow/shrink"}, {"e/r", "rotate"}, {"s", "square"}, {"c", "centre"}, {"t", "auto-trim"}, {"f", "full"}, {"[ ]", "step"}, {"⏎", "apply"}, {"esc", "back"}}
 }
 
 func (c *cropper) clampRect() {
-	b := c.st.media.Bounds()
+	b := c.src.Bounds()
 	w, h := c.rect.Dx(), c.rect.Dy()
 	w = clampI(w, 1, b.Dx())
 	h = clampI(h, 1, b.Dy())
@@ -105,18 +108,22 @@ func (c *cropper) Update(msg tea.Msg) (screen, tea.Cmd) {
 		c.rect = c.rect.Inset(-s)
 	case "-", "_":
 		c.rect = c.rect.Inset(s)
+	case "r":
+		return c, c.rotate(rotStep)
+	case "e":
+		return c, c.rotate(-rotStep)
 	case "s":
 		c.square = !c.square
 	case "c":
-		b := c.st.media.Bounds()
+		b := c.src.Bounds()
 		w, h := c.rect.Dx(), c.rect.Dy()
 		c.rect = image.Rect((b.Dx()-w)/2, (b.Dy()-h)/2, (b.Dx()-w)/2+w, (b.Dy()-h)/2+h)
 	case "f":
 		c.square = false
-		c.rect = c.st.media.Bounds()
+		c.rect = c.src.Bounds()
 	case "t":
 		c.square = false
-		c.rect = contentBounds(c.st.media)
+		c.rect = contentBounds(c.src)
 	case "[":
 		if c.step > 1 {
 			c.step /= 2
@@ -130,6 +137,20 @@ func (c *cropper) Update(msg tea.Msg) (screen, tea.Cmd) {
 	}
 	c.clampRect()
 	return c, nil
+}
+
+// rotate turns the source by d degrees, keeping the crop box's size and
+// its centre relative to the canvas centre.
+func (c *cropper) rotate(d int) tea.Cmd {
+	ob := c.src.Bounds()
+	c.angle = ((c.angle+d)%360 + 360) % 360
+	c.src = ops.Rotate(c.st.media, c.angle)
+	nb := c.src.Bounds()
+	off := image.Pt((nb.Dx()-ob.Dx())/2, (nb.Dy()-ob.Dy())/2)
+	c.rect = c.rect.Add(off)
+	c.clampRect()
+	c.scaled = map[int]*image.NRGBA{}
+	return c.prev.set(c.src)
 }
 
 // contentBounds finds the union bbox of visible pixels across frames.
@@ -162,11 +183,11 @@ func contentBounds(m *ops.Media) image.Rectangle {
 }
 
 func (c *cropper) apply() tea.Cmd {
-	st, rect := c.st, c.rect
+	st, rect, src := c.st, c.rect, c.src
 	media := st.media
 	op := opByID(opCrop)
 	return push(newWork(st, op, func(report func(ops.Step)) (*jobResult, error) {
-		out := ops.Crop(media, rect)
+		out := ops.Crop(src, rect)
 		e, err := ops.Encode(out)
 		if err != nil {
 			return nil, err
@@ -198,11 +219,11 @@ func (c *cropper) View() string {
 	base, ok := c.scaled[fi]
 	var scale float64
 	if !ok {
-		base, scale = preview.Fit(c.st.media.Frames[fi], mainW, rows)
+		base, scale = preview.Fit(c.src.Frames[fi], mainW, rows)
 		c.scaled[fi] = base
 	} else {
-		_, _, scale = preview.FitScale(c.st.media.Width(), c.st.media.Height(), mainW, rows)
-		scale *= float64(base.Bounds().Dx()) / float64(maxI(1, int(float64(c.st.media.Width())*scale+0.5)))
+		_, _, scale = preview.FitScale(c.src.Width(), c.src.Height(), mainW, rows)
+		scale *= float64(base.Bounds().Dx()) / float64(maxI(1, int(float64(c.src.Width())*scale+0.5)))
 	}
 	img := image.NewNRGBA(base.Bounds())
 	copy(img.Pix, base.Pix)
@@ -212,7 +233,7 @@ func (c *cropper) View() string {
 	main := lipgloss.Place(mainW, rows, lipgloss.Center, lipgloss.Center, preview.Blocks(img, true))
 
 	// side panel: numbers + a small preview of the crop
-	cropped := ops.Crop(ops.Still(c.st.media.Frames[fi], ""), c.rect)
+	cropped := ops.Crop(ops.Still(c.src.Frames[fi], ""), c.rect)
 	thumbRows := minI(10, rows/2)
 	thumbW := sideW - 4
 	if portrait {
@@ -230,6 +251,7 @@ func (c *cropper) View() string {
 	info := kv([][2]string{
 		{"size", fmt.Sprintf("%d × %d px", c.rect.Dx(), c.rect.Dy())},
 		{"origin", fmt.Sprintf("%d, %d", c.rect.Min.X, c.rect.Min.Y)},
+		{"rotation", fmt.Sprintf("%d°", c.angle)},
 		{"square", lock},
 		{"step", fmt.Sprintf("%d px", c.step)},
 	})
@@ -239,7 +261,7 @@ func (c *cropper) View() string {
 	} else {
 		side = sPanel.Width(sideW - 2).Render(lipgloss.JoinVertical(lipgloss.Left, gradient("› crop", "#A6D8F0", "#C9A7EB"), thumb, "", info, "", fits))
 	}
-	title := opByID(opCrop).title(c.st.ascii, fmt.Sprintf("%d×%d source", c.st.media.Width(), c.st.media.Height()))
+	title := opByID(opCrop).title(c.st.ascii, fmt.Sprintf("%d×%d source", c.src.Width(), c.src.Height()))
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sPanelActive.Render(main), " ", side)
 	if portrait {
 		body = lipgloss.JoinVertical(lipgloss.Left, sPanelActive.Render(main), side)
